@@ -100,7 +100,7 @@ vec3 sampleLut(vec3 c){float n=lutSize;c=clamp(c,0.,1.)*(n-1.);float b=floor(c.b
  vec2 o=vec2(.5/(n*n),.5/n);vec2 s=vec2(1./(n*n),1./n);
  vec2 uv1=vec2((c.r+b*n)/(n*n),c.g/n)+o*vec2(1.,1.);vec2 uv2=vec2((c.r+min(b+1.,n-1.)*n)/(n*n),c.g/n)+o;
  return mix(texture2D(lut,uv1).rgb,texture2D(lut,uv2).rgb,f);}
-void main(){vec2 u=uv;
+void main(){vec2 u=uv;float al=0.;
  if(shake>0.){u+=shake*.006*vec2(sin(time*13.1)+sin(time*7.3),cos(time*11.7)+sin(time*5.1));}
  if(vhs>0.){float line=floor(u.y*res.y/2.);u.x+=vhs*.004*(h(vec2(line,floor(time*24.)))-.5)+vhs*.002*sin(u.y*30.+time*3.);}
  if(pixel>0.){float k=mix(1.,48.,pixel);vec2 g=k/res;u=(floor(u/g)+.5)*g;}
@@ -126,8 +126,8 @@ void main(){vec2 u=uv;
  if(scan>0.){c*=1.-scan*.35*(.5+.5*sin(u.y*res.y*3.14159));}
  if(vig>0.){vec2 q=uv-.5;c*=1.-vig*1.1*dot(q,q)*1.6;}
  if(grain>0.){float s=max(.5,grainSize);vec2 gp=floor(uv*res/s);float n=h(gp+fract(time*7.31)*91.7)-.5;float w=1.-abs(luma(c)-.5)*1.2;c+=n*grain*.28*w;}
- if(letterbox>0.){float ar=res.x/res.y,target=mix(ar,2.39,letterbox);if(target>ar){float bar=(1.-ar/target)*.5;if(uv.y<bar||uv.y>1.-bar)c=vec3(0.);}}
- gl_FragColor=vec4(clamp(c,0.,1.),1.);}`;
+ if(letterbox>0.){float ar=res.x/res.y,target=mix(ar,2.39,letterbox);if(target>ar){float bar=(1.-ar/target)*.5;if(uv.y<bar||uv.y>1.-bar){c=vec3(0.);al=1.;}}}
+ gl_FragColor=vec4(clamp(c,0.,1.),max(al,texture2D(src,u).a));}`;
 
 let gl = null, glCanvas = null, prog = null, srcTex = null, lutTex = null, lutKey = '', U = {};
 function init() {

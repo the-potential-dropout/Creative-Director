@@ -9,6 +9,9 @@ import { PIXEL_PRESETS, pixelate, upscale, buildPalette } from './pixel.js';
 import { savedPalettes } from './palette.js';
 import { vectorizeCanvas } from './vectorize.js';
 import { PLATFORMS, ZONES, DPI, QUALITY_MULT, drawSafeZone, reframe, pngWithDpi, platformChecklist, specsReadme, mimeFor } from './socials.js';
+import { fastEncode, progressBox } from './encode.js';
+import { envelopeOf, mixdown } from './audio.js';
+import { openMedia, AUDIO_ACCEPT } from './importer.js';
 import { newGrade, isNeutral, applyPreset, applyGrade, lookOptions } from './grade.js';
 
 const DEFAULT_SWATCHES = ['#1b1b1f', '#ffffff', '#7a7a85', '#e63946', '#ff7a59', '#ffb347', '#ffd23f', '#8ac926',
@@ -202,6 +205,7 @@ function buildBg() {
   }
 }
 function paintBg(ctx, w = A.w, h = A.h) {
+  if (ctx === vctx && A.underC) { ctx.drawImage(A.underC, 0, 0, w, h); if (A.bgs.type === 'none') return; ctx.globalAlpha = 0.6; ctx.drawImage(bgC, 0, 0, w, h); ctx.globalAlpha = 1; return; }
   if (A.bgs.type === 'none') {
     // checkerboard in the editor only
     if (ctx === vctx) { const s = 16; for (let y = 0; y < h; y += s) for (let x = 0; x < w; x += s) { ctx.fillStyle = ((x + y) / s) % 2 ? '#e8e8ee' : '#ffffff'; ctx.fillRect(x, y, s, s); } }
@@ -212,7 +216,7 @@ function paintBg(ctx, w = A.w, h = A.h) {
 
 // ---------------------------------------------------------------- project
 function newProject({ name, w, h, fps }) {
-  stop(); sel = null; float = null;
+  stop(); sel = null; float = null; setSound(null);
   Object.assign(A, { name, w, h, fps, transparent: false, frames: [], cur: 0, undo: [], redo: [], dirty: false, saved: false,
     layers: [{ name: 'Line art', visible: true, opacity: 1 }], layer: 0,
     bgs: { type: 'color', c1: '#ffffff', c2: '#a0c4ff', angle: 135, kind: 'linear', img: null, fit: 'cover', pixel: false } });
@@ -226,6 +230,12 @@ function newProject({ name, w, h, fps }) {
   syncControls(); rebuildTimeline(); rebuildLayers(); render(); updateName(); updateSelbar();
 }
 
+/** The project with its sound included. */
+async function serializeFull() {
+  const p = serialize(), s = A.sound;
+  if (s) { s.data ||= await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => no(f.error); f.readAsDataURL(s.file); }); p.sound = { name: s.name, offset: s.offset, volume: s.volume, data: s.data }; }
+  return p;
+}
 function serialize() {
   return {
     app: 'creative-director', kind: 'anim', version: 3, name: A.name, width: A.w, height: A.h, fps: A.fps,
@@ -262,6 +272,10 @@ async function deserialize(p) {
     A.frames.push(f);
   }
   if (!A.frames.length) A.frames.push(newFrame());
+  if (p.sound && typeof p.sound.data === 'string' && p.sound.data.startsWith('data:')) {
+    try { const b = await (await fetch(p.sound.data)).blob(); await loadSound(new File([b], String(p.sound.name || 'Sound').slice(0, 120), { type: b.type }), +p.sound.offset || 0, Number.isFinite(+p.sound.volume) ? clamp(+p.sound.volume, 0, 1) : 1); }
+    catch (e) { toast('The sound in this animation could not be loaded: ' + e.message, 6000); }
+  }
   buildBg(); syncControls(); rebuildTimeline(); rebuildLayers(); render(); updateName();
 }
 
@@ -273,7 +287,7 @@ async function save(silent = false, forceName = false) {
     A.name = n;
   }
   try {
-    A.name = await saveProject('anim', A.name, serialize());
+    A.name = await saveProject('anim', A.name, await serializeFull());
     A.saved = true; A.dirty = false; updateName();
     if (!silent) toast(`Saved "${A.name}" to ${await storageLocation()}`);
   } catch (e) {
@@ -467,9 +481,11 @@ function rebuildTimeline() {
     b.appendChild(f.thumb);
     const num = document.createElement('span'); num.className = 'num'; num.textContent = i + 1; b.appendChild(num);
     if (f.hold > 1) { const t = document.createElement('span'); t.className = 'holdtag'; t.textContent = '×' + f.hold; b.appendChild(t); }
+    if (A.sound) { const w = document.createElement('canvas'); w.className = 'wav'; w.width = 120; w.height = 26; b.appendChild(w); }
     box.appendChild(b);
     drawThumb(f);
   });
+  drawWaves();
   const add = document.createElement('button');
   add.className = 'frame-add'; add.dataset.a = 'appendframe'; add.title = 'Add a frame at the end'; add.setAttribute('aria-label', 'Add a frame at the end'); add.textContent = '+';
   box.appendChild(add);
@@ -494,7 +510,7 @@ function goTo(i) {
   $$('#a-frames .frame').forEach((b) => b.setAttribute('aria-selected', String(+b.dataset.i === A.cur)));
   const el = $(`#a-frames .frame[data-i="${A.cur}"]`);
   el && el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  updateCount(); render(); refreshLayerThumbs();
+  updateCount(); refreshUnder(); render(); refreshLayerThumbs(); scrub();
 }
 function setupTimeline() {
   const box = $('#a-frames');
@@ -988,17 +1004,19 @@ function play() {
     const dur = (curFrame().hold * 1000) / A.fps;
     if (playAcc >= dur) {
       playAcc -= dur;
-      if (A.cur + 1 >= A.frames.length) { if (!A.loop) { stop(); return; } A.cur = 0; } else A.cur++;
+      if (A.cur + 1 >= A.frames.length) { if (!A.loop) { stop(); return; } A.cur = 0; startSound(); } else A.cur++;
+      if (A.sound && !A.sound.el.paused && Math.abs(A.sound.el.currentTime - A.sound.offset - timeOf(A.cur)) > 0.15) startSound();
+      refreshUnder();
       $$('#a-frames .frame').forEach((b) => b.setAttribute('aria-selected', String(+b.dataset.i === A.cur)));
       updateCount(); render();
     }
     raf = requestAnimationFrame(tick);
   };
-  render(); raf = requestAnimationFrame(tick);
+  render(); startSound(); raf = requestAnimationFrame(tick);
 }
 function stop() {
   if (!A.playing) return;
-  A.playing = false; cancelAnimationFrame(raf);
+  A.playing = false; if (A.sound) A.sound.el.pause(); cancelAnimationFrame(raf);
   $('#a-play').textContent = '▶'; $('#a-play').setAttribute('aria-label', 'Play');
   goTo(A.cur);
 }
@@ -1110,9 +1128,19 @@ const tick = () => new Promise((r) => setTimeout(r));
 /** One real-time playback records a video for every chosen platform, plus a cover image each. */
 async function exportSocial(base, R, o) {
   if (!o.plats.length) throw new Error('Tick at least one platform.');
+  const targets = o.plats.map((id) => PLATFORMS.find((p) => p.id === id)), files = [];
+  const fast = await fastVideo(targets.map((t) => ({ w: t.w, h: t.h, fps: t.fps, bps: t.mbps * 1e6 * QUALITY_MULT[o.q], paint: (x, f) => reframe(x, f, t.w, t.h, o.reframe, A.bgs.c1) })), R, o.vf);
+  if (fast?.cancelled) return toast('Export cancelled.');
+  if (fast) {
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i], c = mkCanvas(t.w, t.h); reframe(c.getContext('2d'), R.frame(curFrame()), t.w, t.h, o.reframe, A.bgs.c1);
+      files.push({ name: `${t.id}/${t.id}-cover-${t.w}x${t.h}.png`, data: pngWithDpi(await blobToBytes(await canvasToBlob(c)), o.dpi) }, { name: `${t.id}/${base}-${t.id}-${t.w}x${t.h}.${fast.ext}`, data: await blobToBytes(fast.blobs[i]) });
+    }
+    files.push({ name: 'README.md', data: specsReadme(o.plats, `Animation: ${A.w}×${A.h} at ${A.fps} fps. Cover images: ${o.dpi} DPI PNG. Reframing: ${o.reframe}.\n`) });
+    return toast(await exportFile(`${base}_social_bundle.zip`, makeZip(files), 'application/zip'));
+  }
   const mime = mimeFor(o.vf); if (!mime) throw new Error('This device cannot record video.');
-  const frames = A.frames.map((f) => R.frame(f)), files = [];
-  const targets = o.plats.map((id) => PLATFORMS.find((p) => p.id === id));
+  const frames = A.frames.map((f) => R.frame(f));
   const recs = targets.map((t) => {
     const c = mkCanvas(t.w, t.h), x = c.getContext('2d'), stream = c.captureStream(t.fps);
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.round(t.mbps * 1e6 * QUALITY_MULT[o.q]) }), chunks = [];
@@ -1151,7 +1179,23 @@ async function exportGif(base, R, tr) {
   toast(await exportFile(base + '.gif', new Blob([gif.bytes()], { type: 'image/gif' }), 'image/gif'));
 }
 
+/** Draws every frame exactly and adds the sound. Returns null when this device can't, so the recorder takes over. */
+async function fastVideo(targets, R, pref, quiet = false) {
+  const at = []; A.frames.forEach((f, i) => { for (let k = 0; k < f.hold; k++) at.push(i); });
+  const duration = at.length / A.fps, pb = quiet ? { update: () => true, close() {} } : progressBox('Exporting your animation'), cache = new Map();
+  try {
+    const s = A.sound, audio = s ? await mixdown([{ blob: s.file, start: 0, len: Math.min(duration, s.dur - s.offset), map: (t) => s.offset + t, keepPitch: true, gain: () => s.volume }], null, duration) : null;
+    return await fastEncode({ targets, pref, audio, duration, onProgress: (p) => pb.update(p), frame: (t) => {
+      const i = at[Math.min(at.length - 1, Math.floor(t * A.fps + 1e-6))]; if (!cache.has(i)) { if (cache.size > 2) cache.clear(); cache.set(i, R.frame(A.frames[i])); } return cache.get(i);
+    } });
+  } catch (e) { console.warn('Fast export:', e); return null; } finally { pb.close(); }
+}
 async function exportVideo(base, R, o) {
+  const fast = await fastVideo([{ w: Math.round(R.W / 2) * 2, h: Math.round(R.H / 2) * 2, fps: Math.max(A.fps, 24), bps: QUALITY[o.q] * Math.max(0.5, (R.W * R.H) / 2073600),
+    paint: (x, f) => { x.fillStyle = '#000'; x.fillRect(0, 0, x.canvas.width, x.canvas.height); x.drawImage(f, 0, 0, x.canvas.width, x.canvas.height); } }], R, o.vf);
+  if (fast?.cancelled) return toast('Export cancelled.');
+  if (fast) return toast(await exportFile(`${base}.${fast.ext}`, fast.blobs[0], fast.type));
+  if (A.sound) toast('This device can only record the picture. Use the Video tab to add the sound.', 6000);
   const mp4 = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4'], webm = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   const mime = (o.vf === 'mp4' ? [...mp4, ...webm] : [...webm, ...mp4]).find((t) => MediaRecorder.isTypeSupported(t));
   if (!mime) throw new Error('This device cannot record video. Try GIF or PNG frames.');
@@ -1300,6 +1344,9 @@ export async function receiveImage(canvas) {
 // ---------------------------------------------------------------- actions
 async function action(a) {
   const f = curFrame();
+  if (A.session && ['new', 'open', 'save', 'saveas', 'import'].includes(a)) return toast('You\'re drawing on a video. Press Done (or Cancel) at the top first.', 5000);
+  if (a === 'sound') return soundDialog();
+  if (a === 'between') return betweenDialog();
   switch (a) {
     case 'new': return newDialog();
     case 'open': return openDialog();
@@ -1308,7 +1355,7 @@ async function action(a) {
     case 'resize': return resizeDialog();
     case 'exportproj': {
       commitFloat(true);
-      return toast(await exportFile(A.name + '.cdanim', new Blob([JSON.stringify(serialize())], { type: 'application/json' }), 'application/json'));
+      return toast(await exportFile(A.name + '.cdanim', new Blob([JSON.stringify(await serializeFull())], { type: 'application/json' }), 'application/json'));
     }
     case 'import': {
       const file = await pickFile('.cdanim,.dsanim,application/json');
@@ -1451,7 +1498,8 @@ export function animHasUnsaved() { return A.dirty; }
 export function getAnimationData() {
   commitFloat(true);
   const frames = A.frames.map((f) => { const c = mkCanvas(), x = c.getContext('2d'); paintBg(x); drawLayers(x, f); return c; });
-  return { name: A.name, frames, holds: A.frames.map((f) => f.hold), fps: A.fps };
+  const s = A.sound, total = A.frames.reduce((n, f) => n + f.hold, 0) / A.fps;
+  return { name: A.name, frames, holds: A.frames.map((f) => f.hold), fps: A.fps, proj: new Blob([JSON.stringify(serialize())], { type: 'application/json' }), audio: s ? { file: s.file, offset: s.offset, volume: s.volume, len: total } : null };
 }
 export function getCurrentFrameCanvas() { const c = mkCanvas(), x = c.getContext('2d'); paintBg(x); drawLayers(x, curFrame()); return c; }
 export async function setBackgroundFromCanvas(canvas) {
@@ -1477,3 +1525,139 @@ export async function addTextToFrame(fontCss, fontLabel) {
   updateSelbar(); render(); toast('Drag the text into place, then tap Done.');
   return true;
 }
+
+// ---------------------------------------------------------------- sound to draw to
+const timeOf = (i) => A.frames.slice(0, i).reduce((n, f) => n + f.hold, 0) / A.fps;
+async function loadSound(file, offset = 0, volume = 1) {
+  const m = await openMedia(file, 'audio');
+  setSound({ file: m.file, name: file.name, el: m.el, url: m.url, dur: m.el.duration, offset: clamp(offset, 0, Math.max(0, m.el.duration - 0.05)), volume });
+  A.sound.env = await envelopeOf(m.file); drawWaves();
+}
+function setSound(s) { if (A.sound) { A.sound.el.pause(); URL.revokeObjectURL(A.sound.url); } A.sound = s; if (s) s.el.volume = Math.min(1, s.volume); $('#a-sound').setAttribute('aria-pressed', String(!!s)); }
+function startSound() { const s = A.sound; if (!s) return; const t = s.offset + timeOf(A.cur); if (t >= s.dur) return s.el.pause(); s.el.currentTime = t; s.el.play().catch(() => {}); }
+let scrubT = 0;
+/** Play the bit of sound under the current frame, so you can draw to it. */
+function scrub() {
+  const s = A.sound; if (!s || A.playing || A.noScrub) return; const t = s.offset + timeOf(A.cur); if (t >= s.dur) return;
+  s.el.currentTime = t; s.el.play().catch(() => {}); clearTimeout(scrubT); scrubT = setTimeout(() => !A.playing && s.el.pause(), Math.max(90, (curFrame().hold * 1000) / A.fps));
+}
+function drawWaves() {
+  const s = A.sound; if (!s || !s.env) return; let t = s.offset;
+  A.frames.forEach((f, i) => {
+    const c = $(`#a-frames .frame[data-i="${i}"] .wav`), d = f.hold / A.fps, t0 = t; t += d; if (!c) return; const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); x.fillStyle = '#ff7a59';
+    for (let k = 0; k < c.width; k += 2) { const a = Math.floor((t0 + (d * k) / c.width) * s.env.rate), b = Math.max(a + 1, Math.floor((t0 + (d * (k + 2)) / c.width) * s.env.rate)); let p = 0; for (let j = a; j < b; j++) p = Math.max(p, s.env.peak[j] || 0); const h = Math.max(1, Math.sqrt(p) * c.height); x.fillRect(k, c.height - h, 1.4, h); }
+  });
+}
+async function soundDialog() {
+  stop();
+  if (!A.sound) { const f = await pickFile(AUDIO_ACCEPT); if (!f) return; try { await loadSound(f); } catch (e) { if (e.message !== 'cancelled') toast('That sound could not be opened: ' + e.message, 6000); return; } rebuildTimeline(); markDirty(); }
+  const s = A.sound, total = timeOf(A.frames.length), need = Math.ceil((s.dur - s.offset) * A.fps - total * A.fps);
+  const r = await dialog(`<h2>Sound</h2><p><strong>${esc(s.name)}</strong> · ${s.dur.toFixed(1)} s. Your animation is ${total.toFixed(1)} s.</p>
+    <label class="field">Start the sound from (seconds) <input type="number" id="so-o" min="0" max="${s.dur.toFixed(2)}" step="0.05" value="${s.offset}"></label>
+    <label class="row col">Volume <input type="range" id="so-v" min="0" max="100" value="${Math.round(s.volume * 100)}"></label>
+    <label class="row"><input type="checkbox" id="so-s" ${A.noScrub ? '' : 'checked'}> Play a bit of sound on each frame as I move through them</label>
+    ${need > 0 ? `<label class="row"><input type="checkbox" id="so-m"> Add ${need} blank frames so the animation lasts as long as the sound</label>` : ''}`,
+    [{ label: 'Remove sound', value: 'del' }, { label: 'Change sound…', value: 'swap' }, { label: 'OK', value: 'ok', primary: true }]);
+  if (r.value === 'del') { setSound(null); markDirty(); return rebuildTimeline(); }
+  if (r.value === 'swap') { const f = await pickFile(AUDIO_ACCEPT); if (f) { try { await loadSound(f); markDirty(); rebuildTimeline(); } catch (e) { toast(e.message, 6000); } } return; }
+  if (r.value !== 'ok') return;
+  s.offset = clamp(+r.el.querySelector('#so-o').value || 0, 0, s.dur); s.volume = r.el.querySelector('#so-v').value / 100; s.el.volume = s.volume; A.noScrub = !r.el.querySelector('#so-s').checked; markDirty();
+  if (r.el.querySelector('#so-m')?.checked) {
+    if (need > 1500 || need * A.w * A.h * A.layers.length * 4 > 3e9) toast('That many frames needs too much memory. Use a smaller canvas or a lower frame rate.', 7000);
+    else frameOp(() => { for (let i = 0; i < need; i++) A.frames.push(newFrame()); });
+  }
+  drawWaves();
+}
+
+// ---------------------------------------------------------------- in-between frames
+const EASE = {
+  linear: ['Even', (u) => u], inout: ['Slow in and out', (u) => u * u * (3 - 2 * u)], in: ['Speed up', (u) => u * u], out: ['Slow down', (u) => 1 - (1 - u) * (1 - u)],
+  back: ['Overshoot', (u) => { const c = 1.7; return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2); }],
+  bounce: ['Bounce', (u) => { const n = 7.5625, d = 2.75; if (u < 1 / d) return n * u * u; if (u < 2 / d) return n * (u -= 1.5 / d) * u + 0.75; if (u < 2.5 / d) return n * (u -= 2.25 / d) * u + 0.9375; return n * (u -= 2.625 / d) * u + 0.984375; }],
+};
+/** Centre, size and lean of a drawing, from its inked pixels. */
+function measure(c) {
+  const k = Math.min(1, 320 / Math.max(c.width, c.height)), w = Math.max(1, Math.round(c.width * k)), h = Math.max(1, Math.round(c.height * k)), t = mkCanvas(w, h), x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data; let n = 0, sx = 0, sy = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0, i = 3; y < h; y++) for (let q = 0; q < w; q++, i += 4) if (d[i] > 24) { const a = d[i] / 255; n += a; sx += q * a; sy += y * a; if (q < x0) x0 = q; if (q > x1) x1 = q; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (!n) return null;
+  const mx = sx / n, my = sy / n; let a = 0, b = 0, m = 0;
+  for (let y = y0; y <= y1; y++) for (let q = x0; q <= x1; q++) { const o = d[(y * w + q) * 4 + 3] / 255; if (o > 0.1) { a += (q - mx) ** 2 * o; b += (y - my) ** 2 * o; m += (q - mx) * (y - my) * o; } }
+  const tr = a + b, df = Math.hypot(a - b, 2 * m);
+  return { cx: (mx + 0.5) / k, cy: (my + 0.5) / k, size: Math.max(0.5, Math.sqrt(tr / n)) / k, ang: 0.5 * Math.atan2(2 * m, a - b), long: (tr + df) / Math.max(1e-6, tr - df) };
+}
+function placeAt(x, c, m, to) { x.save(); x.globalAlpha = to.o; x.translate(to.cx, to.cy); x.rotate(to.r); x.scale(to.s, to.s); x.translate(-m.cx, -m.cy); x.drawImage(c, 0, 0); x.restore(); }
+export function makeBetweens(a, b, n, { ease = 'inout', style = 'crisp', rotate = true } = {}) {
+  const fn = EASE[ease][1], out = [], pairs = A.layers.map((_, i) => {
+    const ma = measure(a.layers[i]), mb = measure(b.layers[i]); let dr = 0;
+    if (ma && mb && rotate && ma.long > 1.6 && mb.long > 1.6) { dr = mb.ang - ma.ang; while (dr > Math.PI / 2) dr -= Math.PI; while (dr < -Math.PI / 2) dr += Math.PI; }
+    return { ma, mb, dr, k: ma && mb ? clamp(mb.size / ma.size, 0.05, 20) : 1 };
+  });
+  for (let j = 1; j <= n; j++) {
+    const u = fn(j / (n + 1)), f = newFrame(), v = clamp(u, 0, 1);
+    pairs.forEach(({ ma, mb, dr, k }, i) => {
+      const x = f.layers[i].getContext('2d');
+      if (ma && mb) {
+        const cx = ma.cx + (mb.cx - ma.cx) * u, cy = ma.cy + (mb.cy - ma.cy) * u, oa = style === 'blend' ? 1 - v : u < 0.5 ? 1 : 0;
+        if (oa > 0) placeAt(x, a.layers[i], ma, { cx, cy, r: dr * u, s: Math.pow(k, u), o: oa });
+        if (oa < 1) { x.globalCompositeOperation = style === 'blend' ? 'lighter' : 'source-over'; placeAt(x, b.layers[i], mb, { cx, cy, r: dr * (u - 1), s: Math.pow(k, u - 1), o: 1 - oa }); x.globalCompositeOperation = 'source-over'; }
+      } else if (ma) placeAt(x, a.layers[i], ma, { cx: ma.cx, cy: ma.cy, r: 0, s: 1, o: 1 - v });
+      else if (mb) placeAt(x, b.layers[i], mb, { cx: mb.cx, cy: mb.cy, r: 0, s: 1, o: v });
+    });
+    out.push(f);
+  }
+  return out;
+}
+export function makeMoves(a, n, { ease = 'inout', x: dx = 0, y: dy = 0, scale = 100, rot = 0, fade = 100, layer = -1 } = {}) {
+  const fn = EASE[ease][1], out = [], ms = a.layers.map(measure);
+  for (let j = 1; j <= n; j++) {
+    const u = fn(j / n), f = newFrame();
+    a.layers.forEach((c, i) => { const m = ms[i]; if (!m) return; const q = layer < 0 || layer === i ? u : 0; placeAt(f.layers[i].getContext('2d'), c, m, { cx: m.cx + (dx / 100) * A.w * q, cy: m.cy + (dy / 100) * A.h * q, r: (rot * Math.PI * q) / 180, s: Math.max(0.01, 1 + (scale / 100 - 1) * q), o: clamp(1 + (fade / 100 - 1) * q, 0, 1) }); });
+    out.push(f);
+  }
+  return out;
+}
+async function betweenDialog() {
+  stop(); commitFloat(true); const nx = A.frames[A.cur + 1], has = !!nx && A.layers.some((_, i) => measure(nx.layers[i]));
+  const num = (id, l, v, a, b) => `<label class="field">${l} <input type="number" id="${id}" value="${v}" min="${a}" max="${b}"></label>`;
+  const r = await dialog(`<h2>Make in-between frames</h2><p>Draws the frames between two poses for you. Each one is a normal frame you can clean up by hand.</p>
+    <label class="field">How <select id="bt-m">${has ? `<option value="match">Move from frame ${A.cur + 1} to frame ${A.cur + 2}</option>` : ''}<option value="move">Move this drawing by an amount I set</option></select></label>
+    <div class="grid2">${num('bt-n', 'How many frames', 4, 1, 60)}<label class="field">Movement <select id="bt-e">${Object.entries(EASE).map(([k, v]) => `<option value="${k}"${k === 'inout' ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
+    <div data-m="match"><label class="field">Look <select id="bt-s"><option value="crisp">Crisp lines (switches drawing halfway)</option><option value="blend">Soft blend</option></select></label><label class="row"><input type="checkbox" id="bt-r" checked> Match the lean of the drawing</label><p class="hint">Works layer by layer: position, size and lean. Put parts that move differently on their own layers.</p></div>
+    <div data-m="move"><div class="grid2">${num('bt-x', 'Move right (% of width)', 30, -200, 200)}${num('bt-y', 'Move down (% of height)', 0, -200, 200)}${num('bt-k', 'End size (%)', 100, 1, 1000)}${num('bt-o', 'Turn (degrees)', 0, -3600, 3600)}${num('bt-f', 'End opacity (%)', 100, 0, 100)}<label class="field">Layers <select id="bt-l"><option value="-1">All layers</option>${A.layers.map((l, i) => `<option value="${i}">Only ${esc(l.name)}</option>`).join('')}</select></label></div></div>`,
+    [{ label: 'Cancel', value: false }, { label: 'Make frames', value: true, primary: true }], { onOpen: (b) => { const m = b.querySelector('#bt-m'), up = () => b.querySelectorAll('[data-m]').forEach((e) => (e.hidden = e.dataset.m !== m.value)); m.addEventListener('change', up); up(); } });
+  if (r.value !== true) return;
+  const q = (i) => r.el.querySelector(i).value, n = clampInt(q('#bt-n'), 1, 60, 4), a = curFrame(), ease = q('#bt-e');
+  const fr = q('#bt-m') === 'match' ? makeBetweens(a, nx, n, { ease, style: q('#bt-s'), rotate: r.el.querySelector('#bt-r').checked })
+    : makeMoves(a, n, { ease, x: +q('#bt-x') || 0, y: +q('#bt-y') || 0, scale: +q('#bt-k') || 100, rot: +q('#bt-o') || 0, fade: +q('#bt-f'), layer: +q('#bt-l') });
+  frameOp(() => A.frames.splice(A.cur + 1, 0, ...fr)); toast(`Added ${n} frame${n > 1 ? 's' : ''}. Press play to check the movement.`);
+}
+
+// ---------------------------------------------------------------- drawing over a video (opened from the Video tab)
+let underN = 0;
+async function refreshUnder() {
+  const s = A.session; if (!s) return; const n = ++underN; if (A.playing && s.busy) return;
+  s.busy = true; try { const c = await s.under(timeOf(A.cur)); if (n === underN && A.session === s) { A.underC = c; render(); } } catch (e) { console.warn(e); } finally { s.busy = false; }
+}
+/** Opens a drawing on top of footage. Your own animation is set aside and comes back afterwards. Resolves to frames, or null if cancelled. */
+export async function drawOver({ proj, w, h, fps, paper, name, under }) {
+  stop(); commitFloat(true); const keep = { ...A }, keepBg = bgImgEl; A.sound = null;
+  const back = () => {
+    stop(); setSound(null); float = null; sel = null; Object.assign(A, keep, { sound: null, session: null, underC: null, playing: false }); bgImgEl = keepBg; view.width = A.w; view.height = A.h;
+    strokeC = mkCanvas(); sctx = strokeC.getContext('2d'); tintC = mkCanvas(); tctx = tintC.getContext('2d'); snapC = mkCanvas(); compC = mkCanvas(); buildBg(); A._fitted = false; fit(); syncControls(); A.dirty = keep.dirty;
+    setColor(A.color); renderSwatches(); if (keep.sound) setSound(keep.sound); rebuildTimeline(); rebuildLayers(); render(); updateName(); updateSelbar(); $('#a-session').hidden = true;
+  };
+  try {
+    if (proj) await deserialize(proj);
+    else { newProject({ name, w, h, fps }); A.bgs.type = paper === 'white' || paper === 'black' ? 'color' : 'none'; if (paper === 'black') A.bgs.c1 = '#000000'; if (paper !== 'white') setColor('#ffffff'); syncBgControls(); buildBg(); rebuildTimeline(); }
+  } catch (e) { back(); throw e; }
+  A.name = 'Drawing on your video'; updateName(); $('#a-session').hidden = false;
+  return new Promise((res) => {
+    A.session = { under, busy: false, end: (ok) => { let out = null; if (ok) { stop(); out = getAnimationData(); } A.session = null; A.underC = null; back(); res(out); } };
+    refreshUnder(); render();
+  });
+}
+export const inDrawSession = () => !!A.session;
+export function endDrawSession(ok) { if (A.session) A.session.end(ok); }
+/** For AI control and automation: make, read and change the current animation. */
+export const ANIM = { A, newProject, deserialize, serialize: serializeFull, save, newFrame, frameOp, goTo, play, stop, fastVideo, makeRenderer, loadSound, render, refreshThumbs, rebuildTimeline, rebuildLayers, setFps, syncBgControls, bgChanged, commitFloat };

@@ -15,3 +15,8 @@ android/capacitor-cordova-android-plugins/
 .DS_Store
 Thumbs.db
 release/
+public/seg/vision_wasm_internal.*
+public/cad/occt-import-js.*
+public/cad/license.*
+public/cad/draco/
+public/mathjax/

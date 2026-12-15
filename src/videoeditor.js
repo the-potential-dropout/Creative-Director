@@ -1,8 +1,12 @@
 // Video editor: main track with transitions, B-roll / overlay track, text in your own fonts, music,
 // keyframes, colour looks (LUTs) and effects, speed & speed curves (with or without pitch change),
 // on-device captions, social formats, danger-zone guides, and single or multi-platform bundle export.
-import { $, toast, dialog, esc } from './ui.js';
+import { $, toast, dialog, esc, promptDlg } from './ui.js';
 import { exportFile, pickFile, pickFiles, listProjects, saveProject, loadProject, desktop } from './storage.js';
+import { envelopeOf, speechCurve, curveAt, fadeGain, waveformUrl } from './audio.js';
+import { newCut, applyCut, newFocus, applyFocus } from './cutout.js';
+import { drawScript } from './mathscript.js';
+import { openMedia, isVideo, isAudio, isImage, VIDEO_ACCEPT, AUDIO_ACCEPT } from './importer.js';
 import { sanitizeSvg, svgToCanvas, svgPrompt, SVG_IDEAS } from './svg.js';
 import { makeZip, canvasToBlob, blobToBytes } from './files.js';
 import { PLATFORMS, ZONES, DPI, QUALITY_MULT, drawSafeZone, reframe, pngWithDpi, platformChecklist, specsReadme, mimeFor } from './socials.js';
@@ -31,6 +35,10 @@ const T0 = { x: 0, y: 0, s: 1, r: 0, o: 1 };
 const V = { w: 1920, h: 1080, platform: 'yt', guide: 'youtube', clips: [], overlays: [], texts: [], music: null, t: 0, playing: false, sel: null, customFonts: [], recording: false, swatches: [],
   grade: newGrade(), lookTarget: 'video', myLooks: [], cues: [], showCaps: true,
   cap: { style: 'social', font: 'CD-BebasNeue', sizeMul: 1, pos: null, color: '', hl: '', upper: null, words: 0, model: 'fast', lang: 'auto' } };
+Object.assign(V, { name: 'Untitled video', saved: false, dirty: false, audios: [], order: ['main'], hide: [], bg: '#000000', zoom: 1, offline: false, quiet: false, peaking: false,
+  frame: { x: 0, y: 0, s: 1, r: 0, crop: 'none', round: 0, border: 0, borderColor: '#ffffff' } });
+/** Lets the companion modules (saving, kits, AI control…) work on the same project. */
+export const VE = { V, extra: {}, onChange: null };
 let cv, cx, getAnim = null, getDesignedFont = null, audioCtx = null, recDest = null, raf = 0, lastTs = 0, uid = 1, onFrame = null;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return `${m}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
@@ -39,7 +47,7 @@ const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 // ---------------------------------------------------------------- speed curves (timeline time ↔ media time)
 function curveVal(pts, u) { for (let i = 1; i < pts.length; i++) if (u <= pts[i][0]) { const [u0, v0] = pts[i - 1], [u1, v1] = pts[i]; return v0 + (v1 - v0) * ((u - u0) / Math.max(1e-6, u1 - u0)); } return pts[pts.length - 1][1]; }
 function buildMap(it) { const N = 200, cum = new Float32Array(N + 1); for (let i = 1; i <= N; i++) cum[i] = cum[i - 1] + curveVal(it.curve, (i - 0.5) / N) / N; it._map = { cum, mean: cum[N] }; }
-const len = (it) => { if (!it._map) buildMap(it); return Math.max(0.05, (it.out - it.in) / (it.speed * it._map.mean)); };
+const len = (it) => { if (it.full) return Math.max(0.05, total() - it.start); if (!it._map) buildMap(it); return Math.max(0.05, (it.out - it.in) / (it.speed * it._map.mean)); };
 function mediaAt(it, local) {
   if (!it._map) buildMap(it);
   const u = clamp(local / len(it), 0, 1) * 200, i = Math.floor(u), f = u - i, c = it._map.cum;
@@ -74,19 +82,20 @@ export function initVideoEditor({ getAnimation, getFont }) {
   $('#panel-video').addEventListener('click', (e) => { const b = e.target.closest('[data-ve]'); if (b) act(b.dataset.ve, b); });
   $('#ve-seek').addEventListener('input', (e) => { pause(); V.t = (+e.target.value / 1000) * total(); draw(true); });
   bindItemControls(); bindCaptionControls(); setupCanvasDrag(); setupCurveEditor();
-  setFormat('yt'); refreshFonts(); renderTracks(); draw(); refreshModelStatus(); refreshMyLooks();
+  setupTimelineDrag(); setFormat('yt'); refreshFonts(); renderTracks(); draw(); refreshModelStatus(); refreshMyLooks();
 }
 export function onVideoShown() { refreshFonts(); refreshMyLooks(); draw(true); }
 
-function setFormat(v) {
+async function setFormat(v) {
   let w, h; const p = PLATFORMS.find((x) => x.id === v);
   if (p) { w = p.w; h = p.h; V.platform = p.id; V.guide = p.zone; }
   else if (v === 'custom') {
-    const s = prompt('Custom size, width × height (for example 1200x1600)', `${V.w}x${V.h}`);
+    const s = await promptDlg('Custom size', 'Width × height, for example 1200x1600', `${V.w}x${V.h}`);
     const m = s && /^(\d{2,4})\s*[x×*]\s*(\d{2,4})$/i.exec(s.trim()); if (!m) { $('#ve-format').value = V.platform || '1920x1080'; return; }
     w = clamp(+m[1], 64, 4096); h = clamp(+m[2], 64, 4096); V.platform = null;
   } else { [w, h] = v.split('x').map(Number); V.platform = null; }
   V.w = w; V.h = h; cv.width = w; cv.height = h; $('#ve-guide').value = V.guide;
+  VE.onChange && VE.onChange();
   $('#ve-format-note').textContent = `${w} × ${h}. ${p ? p.note : 'Custom size.'}`;
   draw(true);
 }
@@ -102,59 +111,67 @@ function refreshFonts() { for (const id of ['#vt-font', '#cap-font']) { const se
 
 // ---------------------------------------------------------------- media & audio
 function ensureAudio() { if (audioCtx) return; try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); recDest = audioCtx.createMediaStreamDestination(); } catch { audioCtx = null; } }
-function routeAudio(el, obj) {
-  ensureAudio(); if (!audioCtx || obj.gain) return;
-  try { const src = audioCtx.createMediaElementSource(el), g = audioCtx.createGain(); src.connect(g); g.connect(audioCtx.destination); g.connect(recDest); obj.gain = g; } catch { /* no audio routing */ }
+function routeAudio(el) {
+  ensureAudio(); if (!audioCtx || el._gain) return;
+  try { const src = audioCtx.createMediaElementSource(el), g = audioCtx.createGain(); src.connect(g); g.connect(audioCtx.destination); g.connect(recDest); el._gain = g; } catch { /* no audio routing */ }
 }
+const sounding = (c) => c.kind === 'video' || c.kind === 'audio';
+const setVol = (el, v) => { if (V.quiet) v = 0; if (el._gain) el._gain.gain.value = v; else { el.muted = v === 0; el.volume = clamp(v, 0, 1); } };
+export const musicGain = (t) => { const m = V.music; return m ? m.volume * fadeGain(t, total(), m.fadeIn || 0, m.fadeOut || 0) * (1 - ((m.duck ?? 70) / 100) * curveAt(V._speech, t)) : 0; };
+/** Volumes right now: clip level, fades, and music that steps back while someone speaks. */
 function applyVolumes() {
-  [...V.clips, ...V.overlays].forEach((c) => {
-    if (c.kind !== 'video') return;
-    if (c.gain) c.gain.gain.value = c.muted ? 0 : c.volume; else { c.el.muted = c.muted; c.el.volume = clamp(c.volume, 0, 1); }
+  const L = locate(V.t);
+  [...V.clips, ...V.overlays, ...V.audios].forEach((c) => {
+    if (!sounding(c)) return; const main = V.clips.indexOf(c); if (main >= 0 && (!L || V.clips[L.i].el === c.el) && (!L || L.i !== main)) return; // shared element: only the piece being played decides
+    const local = main >= 0 ? V.t - clipStart(main) : V.t - c.start; setVol(c.el, c.muted ? 0 : c.volume * fadeGain(local, len(c), c.fadeIn, c.fadeOut));
     c.el.preservesPitch = c.keepPitch; c.el.webkitPreservesPitch = c.keepPitch; c.el.mozPreservesPitch = c.keepPitch;
   });
-  if (V.music) { if (V.music.gain) V.music.gain.gain.value = V.music.volume; else V.music.el.volume = clamp(V.music.volume, 0, 1); }
+  if (V.music) setVol(V.music.el, musicGain(V.t));
 }
-function loadVideo(url) {
-  return new Promise((res, rej) => { const v = document.createElement('video'); v.src = url; v.preload = 'auto'; v.playsInline = true; v.onloadedmetadata = () => res(v); v.onerror = () => rej(new Error('This video format is not supported here.')); });
+async function listenForSpeech() { // loudness of everything except the music, for ducking
+  const parts = []; V.clips.forEach((c, i) => { if (c.kind === 'video' && !c.muted) parts.push({ c, start: clipStart(i) }); }); [...V.overlays, ...V.audios].forEach((c) => { if (sounding(c) && !c.muted) parts.push({ c, start: c.start }); });
+  V._speech = speechCurve(await Promise.all(parts.map(async ({ c, start }) => ({ env: await envelopeOf(c.file), start, len: len(c), map: (t) => mediaAt(c, t) }))), total()); return V._speech;
 }
 function newItem(kind, name, extra) {
   return { id: uid++, kind, name, in: 0, volume: 1, muted: kind !== 'video', fit: 'cover', speed: 1, curve: CURVES.constant.pts.map((p) => p.slice()), curveId: 'constant',
-    keepPitch: true, grade: newGrade(), trans: { type: 'cut', dur: 0.6 }, base: { ...T0 }, keys: [], start: 0, blend: 'source-over', ...extra };
+    keepPitch: true, fadeIn: 0, fadeOut: 0, cut: newCut(), focus: newFocus(), file: null, grade: newGrade(), trans: { type: 'cut', dur: 0.6 }, base: { ...T0 }, keys: [], start: 0, blend: 'source-over', ...extra };
 }
-async function mediaFromFile(f) {
-  const url = URL.createObjectURL(f);
-  if (f.type.startsWith('video/')) { const el = await loadVideo(url); return newItem('video', f.name, { el, url, dur: el.duration || 1, out: el.duration || 1 }); }
-  if (f.type.startsWith('image/')) { const el = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = url; }); return newItem('image', f.name, { el, url, dur: 600, out: 3 }); }
-  return null;
+export async function mediaFromFile(f) {
+  if (isImage(f)) { const url = URL.createObjectURL(f), el = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('This picture format is not supported.')); i.src = url; }); return newItem('image', f.name, { el, url, file: f, dur: 600, out: 3 }); }
+  if (isAudio(f) && !isVideo(f)) { const m = await openMedia(f, 'audio'); return newItem('audio', f.name, { ...m, dur: m.el.duration, out: m.el.duration, muted: false }); }
+  const m = await openMedia(f, 'video'); return newItem('video', f.name, { ...m, dur: m.el.duration, out: m.el.duration });
 }
 async function addMedia(files, overlay = false) {
   for (const f of files) {
     try {
       const it = await mediaFromFile(f); if (!it) continue;
+      if (it.kind === 'audio') { it.start = V.t; V.audios.push(it); V.sel = { type: 'aud', i: V.audios.length - 1 }; continue; }
       if (overlay) { it.start = V.t; it.muted = true; V.overlays.push(it); V.sel = { type: 'ov', i: V.overlays.length - 1 }; }
       else { V.clips.push(it); V.sel = { type: 'clip', i: V.clips.length - 1 }; }
       captureEnd(it);
-    } catch (e) { toast(`${f.name}: ${e.message || 'could not be opened'}`, 5000); }
+    } catch (e) { if (e.message !== 'cancelled') toast(`${f.name}: ${e.message || 'could not be opened'}`, 6000); }
   }
   renderTracks(); syncPanel(); draw(true);
 }
-async function captureEnd(it) {
+/** A still of the clip's last frame, for the transition into the next clip. One reader is shared per file. */
+async function captureEnd(it, now = false) {
   if (it.kind === 'image') { it.endFrame = it.el; return; }
   if (it.kind === 'anim') { it.endFrame = animFrameAt(it, it.out - 0.001); return; }
-  clearTimeout(it._capT);
-  it._capT = setTimeout(async () => {
+  if (it.kind !== 'video') return; const want = Math.max(0, it.out - 0.05); if (it.endFrame && it._endAt === want) return;
+  if (!now) { it.endFrame = null; const i = V.clips.indexOf(it), nx = V.clips[i + 1]; if (i >= 0 && (!nx || nx.trans.type === 'cut')) return; }
+  const src = it.el; src._cap = (src._cap || Promise.resolve()).then(async () => {
     try {
-      if (!it._capEl) it._capEl = await loadVideo(it.url);
-      const v = it._capEl; v.currentTime = Math.max(0, it.out - 0.05);
-      await new Promise((r) => { v.onseeked = r; setTimeout(r, 1500); });
-      const c = document.createElement('canvas'); c.width = v.videoWidth || 2; c.height = v.videoHeight || 2; c.getContext('2d').drawImage(v, 0, 0); it.endFrame = c;
-    } catch { /* transitions fall back to black */ }
-  }, 250);
+      if (!src._capEl) { src._capEl = document.createElement('video'); src._capEl.src = it.url; src._capEl.muted = true; src._capEl.preload = 'auto'; await new Promise((ok, no) => { src._capEl.onloadeddata = ok; src._capEl.onerror = no; }); }
+      const v = src._capEl; await new Promise((ok) => { v.onseeked = ok; v.currentTime = want; setTimeout(ok, 2500); });
+      const c = document.createElement('canvas'); c.width = v.videoWidth || 2; c.height = v.videoHeight || 2; c.getContext('2d').drawImage(v, 0, 0); it.endFrame = c; it._endAt = want;
+    } catch { /* the transition starts from black */ }
+  }); return src._cap;
 }
-function animFrameAt(c, t) { let acc = 0; for (let i = 0; i < c.frames.length; i++) { acc += c.holds[i] / c.fps; if (t < acc) return c.frames[i]; } return c.frames[c.frames.length - 1]; }
+function animFrameAt(c, t) { let acc = 0; if (c.loop) t %= c.holds.reduce((a, h) => a + h, 0) / c.fps; for (let i = 0; i < c.frames.length; i++) { acc += c.holds[i] / c.fps; if (t < acc) return c.frames[i]; } return c.frames[c.frames.length - 1]; }
 
 // ---------------------------------------------------------------- selection & panels
-const selItem = () => (!V.sel ? null : V.sel.type === 'clip' ? V.clips[V.sel.i] : V.sel.type === 'ov' ? V.overlays[V.sel.i] : V.texts[V.sel.i]);
+const listOf = (t) => (t === 'clip' ? V.clips : t === 'ov' ? V.overlays : t === 'aud' ? V.audios : V.texts);
+const selItem = () => (V.sel ? listOf(V.sel.type)[V.sel.i] || null : null);
 const selLocal = () => { const it = selItem(); if (!it) return 0; return V.sel.type === 'clip' ? V.t - clipStart(V.sel.i) : V.t - it.start; };
 
 function bindItemControls() {
@@ -198,10 +215,10 @@ function syncPanel() {
   const it = selItem(), type = V.sel && V.sel.type;
   $('#ve-item').hidden = !it;
   if (it) {
-    const show = (id, on) => ($(id).hidden = !on), media = type === 'clip' || type === 'ov';
-    show('#vi-media', media); show('#vi-speedbox', media && it.kind !== 'image'); show('#vi-transbox', type === 'clip' && V.sel.i > 0);
-    show('#vi-ovbox', type === 'ov'); show('#vi-textbox', type === 'text'); show('#vi-audio', media && it.kind === 'video');
-    $('#vi-title').textContent = type === 'text' ? 'Text' : (type === 'ov' ? 'B-roll / overlay: ' : 'Clip: ') + (it.name || '');
+    const show = (id, on) => ($(id).hidden = !on), aud = type === 'aud', media = type === 'clip' || type === 'ov' || aud;
+    show('#vi-media', media); show('#vi-speedbox', media && it.kind !== 'image' && it.kind !== 'math'); show('#vi-transbox', type === 'clip' && V.sel.i > 0);
+    show('#vi-ovbox', type === 'ov'); show('#vi-textbox', type === 'text'); show('#vi-audio', media && sounding(it)); show('#vi-motion', !aud); $('#vi-fit').closest('label').hidden = aud; show('#vi-trim', !it.full && it.kind !== 'math');
+    $('#vi-title').textContent = type === 'text' ? 'Text' : (aud ? 'Sound: ' : type === 'ov' ? 'B-roll / overlay: ' : 'Clip: ') + (it.name || '');
     if (media) {
       $('#vi-in').max = $('#vi-out').max = it.dur.toFixed(2); $('#vi-in').value = it.in.toFixed(2); $('#vi-out').value = it.out.toFixed(2);
       $('#vi-fit').value = it.fit; $('#vi-vol').value = Math.round(it.volume * 100); $('#vi-mute').checked = it.muted;
@@ -217,7 +234,8 @@ function syncPanel() {
     }
     syncTransformSliders();
   }
-  const canClip = !!(it && type !== 'text');
+  VE.extra.panel && VE.extra.panel(it, type);
+  const canClip = !!(it && (type === 'clip' || type === 'ov'));
   $('#lk-target').querySelector('option[value="item"]').disabled = !canClip;
   if (!canClip && V.lookTarget === 'item') V.lookTarget = 'video';
   $('#lk-target').value = V.lookTarget; syncLookPanel();
@@ -230,7 +248,7 @@ function syncTransformSliders() {
 }
 
 // ---------------------------------------------------------------- look & effects panel
-const lookGrade = () => (V.lookTarget === 'item' && selItem() && V.sel.type !== 'text' ? selItem().grade : V.grade);
+const lookGrade = () => (V.lookTarget === 'item' && selItem() && V.sel.type !== 'text' && V.sel.type !== 'aud' ? selItem().grade : V.grade);
 function buildLookPanel() {
   $('#lk-adjust').innerHTML = ADJUST.map(([k, l, a, b]) => `<label class="row col">${l} <span class="val" id="lk-${k}-v"></span><input type="range" id="lk-${k}" min="${a}" max="${b}" value="0"></label>`).join('');
   $('#lk-effects').innerHTML = EFFECTS.map(([k, l]) => `<label class="row col">${l} <span class="val" id="lk-${k}-v"></span><input type="range" id="lk-${k}" min="0" max="100" value="0"></label>`).join('');
@@ -301,23 +319,68 @@ function drawCurveEditor() {
 
 // ---------------------------------------------------------------- timeline UI
 const keyMarks = (it, L) => (it.keys || []).map((k) => `<i class="kf" style="left:${clamp((k.t / L) * 100, 0, 100)}%"></i>`).join('');
+const span = () => Math.max(total(), 1, ...V.overlays.filter((o) => !o.full).map((o) => o.start + len(o)), ...V.audios.map((o) => o.start + len(o)), ...V.texts.map((t) => t.end), V.clips.length ? 0 : 10);
+function wave(c) { // waveform picture, redrawn only when the cut or speed changes
+  if (!sounding(c) || !c.file) return ''; const key = [c.in, c.out, c.speed, JSON.stringify(c.curve)].join(); if (c._wk !== key) { c._wk = key; envelopeOf(c.file).then((env) => { c._wf = env ? waveformUrl(env, (u) => mediaAt(c, u * len(c))) : ''; if (c._wf) document.querySelectorAll(`[data-wid="${c.id}"]`).forEach((e) => (e.style.backgroundImage = `url(${c._wf})`)); }); } return c._wf ? `background-image:url(${c._wf});` : '';
+}
 function renderTracks() {
-  const T = Math.max(total(), 1), isSel = (type, i) => V.sel?.type === type && V.sel.i === i;
-  $('#ve-clips').innerHTML = V.clips.map((c, i) => `${i > 0 ? `<button class="ve-trans" data-ve="trans" data-i="${i}" title="Transition: ${esc(TRANSITIONS[c.trans.type])}" aria-label="Transition into clip ${i + 1}: ${esc(TRANSITIONS[c.trans.type])}">${c.trans.type === 'cut' ? '│' : '⇄'}</button>` : ''}<button class="ve-clip ${c.kind}" data-ve="clip" data-i="${i}" aria-pressed="${isSel('clip', i)}" style="flex:${len(c) / T}" title="${esc(c.name)}">${c.kind === 'video' ? '🎬' : c.kind === 'image' ? '🖼' : '✏️'} ${esc(c.name)} <small>${len(c).toFixed(1)}s${c.speed !== 1 || c.curveId !== 'constant' ? ' ⏩' : ''}${!isNeutral(c.grade) ? ' 🎨' : ''}</small>${keyMarks(c, len(c))}</button>`).join('') || '<span class="hint">Add videos, pictures or your animation.</span>';
-  const pos = (start, l) => `left:${(start / T) * 100}%;width:${Math.max(3, (l / T) * 100)}%`;
-  $('#ve-ovs').innerHTML = V.overlays.map((o, i) => `<button class="ve-ov" data-ve="ov" data-i="${i}" aria-pressed="${isSel('ov', i)}" style="${pos(o.start, len(o))}">B ${esc(o.name)}${keyMarks(o, len(o))}</button>`).join('') || '<span class="hint">B-roll and picture-in-picture.</span>';
-  $('#ve-texts').innerHTML = V.texts.map((t, i) => `<button class="ve-text" data-ve="text" data-i="${i}" aria-pressed="${isSel('text', i)}" style="${pos(t.start, t.end - t.start)}">T ${esc(t.text.slice(0, 20))}${keyMarks(t, t.end - t.start)}</button>`).join('') || '<span class="hint">Titles.</span>';
+  const T = span(), isSel = (type, i) => V.sel?.type === type && V.sel.i === i, pos = (start, l) => `left:${(start / T) * 100}%;width:${Math.max(0.4, (l / T) * 100)}%`, grip = '<b class="grip l"></b><b class="grip r"></b>';
+  const icon = (c) => (c.credit ? '🎞' : { video: '🎬', image: '🖼', anim: '✏️', math: '∑', audio: '🎙' }[c.kind]), tags = (c) => `${c.speed !== 1 || c.curveId !== 'constant' ? ' ⏩' : ''}${!isNeutral(c.grade) ? ' 🎨' : ''}${c.cut.mode !== 'none' ? ' ✂' : ''}${c.focus.mode !== 'off' ? ' 🎯' : ''}`;
+  const btn = (c, i, type, cls, label, start, l) => `<button class="${cls}" data-ve="${type}" data-i="${i}" data-wid="${c.id}" aria-pressed="${isSel(type, i)}" style="${sounding(c) ? wave(c) : ''}${pos(start, l)}" title="${esc(c.name || c.text || '')}">${grip}<span>${label}</span>${keyMarks(c, l)}</button>`;
+  let at = 0; $('#ve-clips').innerHTML = V.clips.map((c, i) => { const l = len(c), h = btn(c, i, 'clip', `ve-clip ${c.kind}${c.placeholder ? ' ph' : ''}`, `${icon(c)} ${esc(c.name)} <small>${l.toFixed(1)}s${tags(c)}</small>`, at, l) + (i ? `<button class="ve-trans" data-ve="trans" data-i="${i}" style="left:${(at / T) * 100}%" title="Transition: ${esc(TRANSITIONS[c.trans.type])}" aria-label="Transition into clip ${i + 1}: ${esc(TRANSITIONS[c.trans.type])}">${c.trans.type === 'cut' ? '│' : '⇄'}</button>` : ''); at += l; return h; }).join('') || '<span class="hint">Add videos, pictures or your animation.</span>';
+  $('#ve-ovs').innerHTML = V.overlays.map((o, i) => btn(o, i, 'ov', `ve-ov ${o.kind}`, `${icon(o)} ${esc(o.name)}${tags(o)}`, o.start, len(o))).join('') || '<span class="hint">Overlays: B-roll, drawings, maths, 3D, picture-in-picture.</span>';
+  $('#ve-texts').innerHTML = V.texts.map((t, i) => btn(t, i, 'text', 've-text', `T ${esc(t.text.slice(0, 20))}`, t.start, t.end - t.start)).join('') || '<span class="hint">Titles.</span>';
   $('#ve-captrack').innerHTML = V.cues.length ? V.cues.map((c) => `<i class="cue" style="${pos(c.start, c.end - c.start)}" title="${esc(c.text)}"></i>`).join('') : '<span class="hint">No captions.</span>';
+  $('#ve-auds').innerHTML = V.audios.map((o, i) => btn(o, i, 'aud', 've-aud', `${icon(o)} ${esc(o.name)}`, o.start, len(o))).join('') || '<span class="hint">Voice-over and sounds.</span>';
   $('#ve-musictrack').innerHTML = V.music ? `<span class="ve-music">🎵 ${esc(V.music.name)}</span>` : '<span class="hint">No music.</span>';
-  $('#ve-time').textContent = `${fmt(V.t)} / ${fmt(total())}`;
-  $('#ve-seek').value = total() ? Math.round((V.t / total()) * 1000) : 0;
+  rowHeights(); clock(); VE.extra.layers && VE.extra.layers(); VE.onChange && VE.onChange();
+}
+/** Overlapping overlays and titles get their own lines, so none hides another. */
+function rowHeights() { for (const [id, list] of [['#ve-ovs', V.overlays], ['#ve-texts', V.texts], ['#ve-auds', V.audios]]) { const ends = [], el = $(id), L = (o) => (o.kind === 'text' ? o.end - o.start : len(o)); list.map((o, i) => [o, i]).sort((a, b) => a[0].start - b[0].start).forEach(([o, i]) => { let r = ends.findIndex((e) => e <= o.start + 0.01); if (r < 0) r = ends.push(0) - 1; ends[r] = o.start + L(o); const b = el.querySelector(`[data-i="${i}"]`); if (b) { b.style.top = r * 30 + 2 + 'px'; b.style.height = '27px'; } }); el.style.height = Math.max(1, ends.length) * 30 + 2 + 'px'; } }
+function clock() {
+  const T = span(); $('#ve-time').textContent = `${fmt(V.t)} / ${fmt(total())}`; if (total()) $('#ve-seek').value = Math.round((V.t / total()) * 1000);
+  const h = $('#ve-head'), box = $('#ve-tracks'); h.style.left = `calc(var(--vl) + (100% - var(--vl)) * ${V.t / T})`;
+  if (V.playing && V.zoom > 1) { const x = h.offsetLeft; if (x < box.scrollLeft + 60 || x > box.scrollLeft + box.clientWidth - 40) box.scrollLeft = x - 100; }
+}
+export function setZoom(z) { V.zoom = clamp(z, 1, 40); const box = $('#ve-tracks'), h = $('#ve-head'); box.style.setProperty('--vz', V.zoom); $('#ve-zoom').value = Math.round(Math.log2(V.zoom) * 100); box.scrollLeft = h.offsetLeft - box.clientWidth / 2; }
+/** Drag clips to reorder, drag overlays, titles and sounds in time, drag edges to trim, click empty space to move the playhead. */
+function setupTimelineDrag() {
+  const box = $('#ve-tracks'); let d = null;
+  const secs = (e) => { const r = $('#ve-clips').getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * span(); };
+  const snap = (t, me) => { const px = $('#ve-clips').getBoundingClientRect().width / span(), pts = [0, V.t, total()]; V.clips.forEach((_, i) => pts.push(clipStart(i))); [...V.overlays, ...V.audios].forEach((o) => o !== me && pts.push(o.start, o.start + len(o))); V.texts.forEach((o) => o !== me && pts.push(o.start, o.end)); const n = pts.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a)); return Math.abs(n - t) * px < 7 ? n : t; };
+  box.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('button[data-ve]'); if (e.button) return;
+    if (!b) { if (e.target.closest('.ve-row')) { pause(); V.t = clamp(secs(e), 0, Math.max(0, total() - 0.01)); draw(true); syncTransformSliders(); d = { seek: true }; box.setPointerCapture(e.pointerId); } return; }
+    const type = b.dataset.ve; if (type === 'trans') return; const it = listOf(type)[+b.dataset.i]; if (!it) return; const g = e.target.closest('.grip');
+    d = { b, type, i: +b.dataset.i, it, x: e.clientX, t0: secs(e), edge: g ? (g.classList.contains('l') ? 'l' : 'r') : '', start: it.start, end: it.end, in: it.in, out: it.out, len: it.kind === 'text' ? it.end - it.start : len(it), id: e.pointerId, live: false };
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!d) return; if (d.seek) { V.t = clamp(secs(e), 0, Math.max(0, total() - 0.01)); return draw(true); }
+    if (!d.live) { if (Math.abs(e.clientX - d.x) < 5) return; d.live = true; box.setPointerCapture(d.id); d.b.classList.add('drag'); pause(); }
+    const dt = secs(e) - d.t0, it = d.it;
+    if (d.edge && !it.full) {
+      if (it.kind === 'text') { if (d.edge === 'l') it.start = clamp(snap(d.start + dt, it), 0, it.end - 0.2); else it.end = Math.max(it.start + 0.2, snap(d.end + dt, it)); }
+      else { const k = (d.out - d.in) / d.len; it._map = null; if (d.edge === 'r') { const t = d.type === 'clip' ? dt : snap(d.start + d.len + dt, it) - d.start - d.len; it.out = clamp(d.out + t * k, it.in + 0.05, it.dur); } else { const t = d.type === 'clip' ? dt : snap(d.start + dt, it) - d.start; if (it.kind === 'image' || it.kind === 'math' || it.loop) { if (d.type !== 'clip') it.start = clamp(d.start + t, 0, d.start + d.len - 0.1); it.out = Math.max(0.1, d.out - t); } else { it.in = clamp(d.in + t * k, 0, it.out - 0.05); if (d.type !== 'clip') it.start = Math.max(0, d.start + (it.in - d.in) / k); } } }
+      d.b.style.width = ((it.kind === 'text' ? it.end - it.start : len(it)) / span()) * 100 + '%'; if (d.type !== 'clip') d.b.style.left = (it.start / span()) * 100 + '%';
+    } else if (d.type === 'clip') { // reorder
+      d.b.style.transform = `translateX(${e.clientX - d.x}px)`; const t = secs(e); let to = V.clips.length - 1, acc = 0; for (let i = 0; i < V.clips.length; i++) { const l = len(V.clips[i]); if (t < acc + l / 2 + (i >= d.i ? l / 2 : 0)) { to = i; break; } acc += l; } d.to = to;
+      box.querySelectorAll('.ve-clip').forEach((c) => c.classList.toggle('drop', +c.dataset.i === to && to !== d.i));
+    } else if (!it.full) { const a = snap(d.start + dt, it), b2 = snap(d.start + dt + d.len, it) - d.len, st = Math.max(0, Math.abs(a - d.start - dt) > 1e-6 ? a : b2); if (it.kind === 'text') it.end = st + d.len; it.start = st; d.b.style.left = (st / span()) * 100 + '%'; }
+    draw(true);
+  });
+  const up = () => { const q = d; d = null; if (!q || q.seek || !q.live) return; if (q.type === 'clip' && !q.edge && q.to !== undefined && q.to !== q.i) { const [c] = V.clips.splice(q.i, 1); V.clips.splice(q.to, 0, c); V.sel = { type: 'clip', i: q.to }; } else V.sel = { type: q.type, i: q.i }; if (q.edge && q.it.kind !== 'text') captureEnd(q.it); box.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true }); setTimeout(() => {}, 0); renderTracks(); syncPanel(); draw(true); };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  box.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(V.zoom * (e.deltaY < 0 ? 1.25 : 0.8)); } }, { passive: false });
 }
 
 // ---------------------------------------------------------------- drawing
 function drawMedia(ctx, it, src, local, extra = {}) {
   if (!src) return;
   const iw = src.videoWidth || src.naturalWidth || src.width, ih = src.videoHeight || src.naturalHeight || src.height; if (!iw || !ih) return;
-  if (!isNeutral(it.grade)) { const gw = Math.min(iw, 1920), gh = Math.round((ih * gw) / iw); src = applyGrade(src, it.grade, gw, gh, V.t); }
+  const gw = Math.min(iw, 1920), gh = Math.max(1, Math.round((ih * gw) / iw));
+  if (it.focus.mode !== 'off' || (V.peaking && V.sel && selItem() === it && !V.recording)) src = applyFocus(src, it, gw, gh, V.peaking && !V.recording);
+  if (it.cut.mode !== 'none') src = applyCut(src, it.cut, gw, gh);
+  if (!isNeutral(it.grade)) src = applyGrade(src, it.grade, gw, gh, V.t);
   const T = evalT(it, local);
   let dw = V.w, dh = V.h;
   if (it.fit !== 'stretch') { const s = it.fit === 'cover' ? Math.max(V.w / iw, V.h / ih) : Math.min(V.w / iw, V.h / ih); dw = iw * s; dh = ih * s; }
@@ -330,7 +393,11 @@ function drawMedia(ctx, it, src, local, extra = {}) {
   ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
 }
-const srcOf = (it, local) => (it.kind === 'anim' ? animFrameAt(it, mediaAt(it, local)) : it.el);
+function mathFrame(it, local) {
+  if (!it._c) return null; const c = (it._mc ||= document.createElement('canvas')); if (c.width !== V.w || c.height !== V.h) { c.width = V.w; c.height = V.h; }
+  const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); drawScript(x, c.width, c.height, { c: it._c, style: it.math.style, times: it.math.times }, Math.min(local, it.out - 0.001)); return c;
+}
+const srcOf = (it, local) => (it.kind === 'math' ? mathFrame(it, local) : V.offline && it.kind === 'video' ? it._frame : it.kind === 'anim' ? animFrameAt(it, mediaAt(it, local)) : it.el);
 function drawTransition(prev, cur, curLocal, p) {
   const W = V.w, H = V.h, type = cur.trans.type, prevSrc = prev.endFrame || null, prevLocal = len(prev);
   const P = (ex) => drawMedia(cx, prev, prevSrc, prevLocal, ex), C = (ex) => drawMedia(cx, cur, srcOf(cur, curLocal), curLocal, ex);
@@ -394,44 +461,55 @@ function drawText(t, now) {
   cx.restore();
 }
 function capSettings() { const c = V.cap, st = CAPTION_STYLES[c.style]; return { style: c.style, font: c.font, sizeMul: c.sizeMul, pos: c.pos ?? st.pos, color: c.color || st.color, hl: c.hl || st.hl, upper: c.upper ?? st.upper }; }
+/** Layers from bottom to top. New overlays go above the video and below the titles. */
+export function layerOrder() {
+  const ids = ['main', ...V.overlays.map((o) => 'ov:' + o.id), ...V.texts.map((t) => 'tx:' + t.id)]; V.order = V.order.filter((k) => ids.includes(k));
+  for (const k of ids) if (!V.order.includes(k)) { if (k.startsWith('tx:')) V.order.push(k); else { let i = V.order.length; while (i > 0 && V.order[i - 1].startsWith('tx:')) i--; V.order.splice(i, 0, k); } } return V.order;
+}
+let mainC = null;
+function drawMain(L, seek) {
+  const c = V.clips[L.i]; if (c.kind === 'video' && seek && !V.playing && !V.offline) seekEl(c.el, mediaAt(c, L.local));
+  if (L.i > 0 && c.trans.type !== 'cut' && L.local < c.trans.dur) { if (V.clips[L.i - 1].kind === 'video' && !V.clips[L.i - 1].endFrame && !V.offline) captureEnd(V.clips[L.i - 1], true); drawTransition(V.clips[L.i - 1], c, L.local, ease(L.local / c.trans.dur)); } else drawMedia(cx, c, srcOf(c, L.local), L.local);
+  if (c.placeholder && !V.recording) { cx.save(); cx.font = `600 ${Math.min(V.w, V.h) / 20}px system-ui`; cx.textAlign = 'center'; cx.fillStyle = 'rgba(255,255,255,.85)'; cx.fillText(c.missing ? `Missing: ${c.name}` : `${c.name}: select it, then Replace media`, V.w / 2, V.h * 0.94); cx.restore(); }
+}
+/** The main video can sit inside a smaller, cropped or rounded frame. */
+export function frameRect() { const f = V.frame, [a, b] = f.crop === 'none' ? [V.w, V.h] : f.crop.split(':').map(Number), k = Math.min(V.w / a, V.h / b); return [a * k, b * k]; }
+function drawMainFramed(L, seek) {
+  const f = V.frame; if (f.s === 1 && !f.x && !f.y && !f.r && f.crop === 'none' && !f.round && !f.border) return drawMain(L, seek);
+  mainC ||= document.createElement('canvas'); if (mainC.width !== V.w || mainC.height !== V.h) { mainC.width = V.w; mainC.height = V.h; } const back = cx; cx = mainC.getContext('2d'); cx.clearRect(0, 0, V.w, V.h); try { drawMain(L, seek); } finally { cx = back; }
+  const [w, h] = frameRect(), rr = (f.round / 100) * Math.min(w, h) * 0.5; cx.save(); cx.translate(V.w / 2 + (f.x / 100) * V.w, V.h / 2 + (f.y / 100) * V.h); cx.rotate((f.r * Math.PI) / 180); cx.scale(f.s, f.s); cx.beginPath(); cx.roundRect(-w / 2, -h / 2, w, h, rr);
+  cx.save(); cx.clip(); cx.drawImage(mainC, -V.w / 2, -V.h / 2); cx.restore(); if (f.border) { cx.lineWidth = f.border; cx.strokeStyle = f.borderColor; cx.stroke(); } cx.restore();
+}
 function draw(seek = false) {
   cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over'; cx.filter = 'none';
-  cx.fillStyle = '#000'; cx.fillRect(0, 0, V.w, V.h);
-  const L = locate(V.t);
-  if (L) {
-    const c = V.clips[L.i];
-    if (c.kind === 'video' && seek && !V.playing) seekEl(c.el, mediaAt(c, L.local));
-    if (L.i > 0 && c.trans.type !== 'cut' && L.local < c.trans.dur) drawTransition(V.clips[L.i - 1], c, L.local, ease(L.local / c.trans.dur));
-    else drawMedia(cx, c, srcOf(c, L.local), L.local);
-  } else { cx.fillStyle = '#6d6585'; cx.font = `${V.h / 18}px system-ui`; cx.textAlign = 'center'; cx.fillText('Add clips to start editing', V.w / 2, V.h / 2); }
-  V.overlays.forEach((o) => {
-    const local = V.t - o.start; if (local < 0 || local > len(o)) return;
-    if (o.kind === 'video' && seek && !V.playing) seekEl(o.el, mediaAt(o, local));
-    drawMedia(cx, o, srcOf(o, local), local);
+  cx.fillStyle = V.bg; cx.fillRect(0, 0, V.w, V.h); const L = locate(V.t), order = layerOrder(), lastPic = order.reduce((a, k, i) => (k.startsWith('tx:') ? a : i), 0);
+  order.forEach((k, i) => {
+    if (!V.hide.includes(k)) {
+      if (k === 'main') { if (L) drawMainFramed(L, seek); else if (!V.overlays.length) { cx.fillStyle = '#6d6585'; cx.font = `${V.h / 18}px system-ui`; cx.textAlign = 'center'; cx.fillText('Add clips to start editing', V.w / 2, V.h / 2); } }
+      else if (k.startsWith('tx:')) drawText(V.texts.find((t) => 'tx:' + t.id === k), V.t);
+      else if (k !== V._skip) { const o = V.overlays.find((q) => 'ov:' + q.id === k), local = V.t - o.start; if (local >= 0 && local <= len(o)) { if (o.kind === 'video' && seek && !V.playing && !V.offline) seekEl(o.el, mediaAt(o, local)); drawMedia(cx, o, srcOf(o, local), local); } }
+    }
+    if (i === lastPic && !isNeutral(V.grade)) { const g = applyGrade(cv, V.grade, V.w, V.h, V.t); if (g !== cv) { cx.globalCompositeOperation = 'copy'; cx.drawImage(g, 0, 0); cx.globalCompositeOperation = 'source-over'; } }
   });
-  if (!isNeutral(V.grade)) { const g = applyGrade(cv, V.grade, V.w, V.h, V.t); if (g !== cv) { cx.globalCompositeOperation = 'copy'; cx.drawImage(g, 0, 0); cx.globalCompositeOperation = 'source-over'; } }
-  V.texts.forEach((t) => drawText(t, V.t));
   if (V.showCaps && V.cues.length) drawCaption(cx, V.w, V.h, V.cues, V.t, capSettings());
-  if (!V.recording && V.guide !== 'off') drawSafeZone(cx, V.w, V.h, V.guide, Math.max(2, V.w / 600));
-  $('#ve-time').textContent = `${fmt(V.t)} / ${fmt(total())}`;
-  if (total() && !V.playing) $('#ve-seek').value = Math.round((V.t / total()) * 1000);
-  if (onFrame) onFrame();
+  if (V.offline) return; if (!V.recording && V.guide !== 'off') drawSafeZone(cx, V.w, V.h, V.guide, Math.max(2, V.w / 600));
+  clock(); if (onFrame) onFrame();
 }
 function seekEl(el, t) { if (Math.abs(el.currentTime - t) > 0.04) { el.currentTime = t; el.onseeked = () => { el.onseeked = null; if (!V.playing) draw(); }; } }
 
 // ---------------------------------------------------------------- playback
 let curIdx = -1;
 function startClip(i, local) {
-  V.clips.forEach((c, j) => { if (j !== i && c.kind === 'video' && !c.el.paused) c.el.pause(); });
+  V.clips.forEach((c, j) => { if (j !== i && c.kind === 'video' && c.el !== V.clips[i].el && !c.el.paused) c.el.pause(); });
   curIdx = i; const c = V.clips[i];
-  if (c.kind === 'video') { routeAudio(c.el, c); applyVolumes(); c.el.currentTime = mediaAt(c, local); c.el.playbackRate = rateAt(c, local); c.el.play().catch(() => {}); }
+  if (c.kind === 'video') { routeAudio(c.el); const at = mediaAt(c, local); if (Math.abs(c.el.currentTime - at) > 0.03) c.el.currentTime = at; c.el.playbackRate = rateAt(c, local); c.el.play().catch(() => {}); }
 }
 function syncOverlays() {
-  V.overlays.forEach((o) => {
-    if (o.kind !== 'video') return;
+  [...V.overlays, ...V.audios].forEach((o) => {
+    if (!sounding(o)) return;
     const local = V.t - o.start, active = local >= 0 && local <= len(o);
     if (!active) { if (!o.el.paused) o.el.pause(); return; }
-    routeAudio(o.el, o); applyVolumes(); const m = mediaAt(o, local);
+    routeAudio(o.el); const m = mediaAt(o, local);
     o.el.playbackRate = rateAt(o, local);
     if (o.el.paused) { o.el.currentTime = m; o.el.play().catch(() => {}); } else if (Math.abs(o.el.currentTime - m) > 0.3) o.el.currentTime = m;
   });
@@ -442,26 +520,28 @@ function play(onEnd) {
   ensureAudio(); audioCtx && audioCtx.resume();
   V.playing = true; $('#ve-play').textContent = '⏸';
   const L = locate(V.t); startClip(L.i, L.local); applyVolumes();
-  if (V.music) { routeAudio(V.music.el, V.music); applyVolumes(); V.music.el.currentTime = V.t % (V.music.el.duration || 1e9); V.music.el.play().catch(() => {}); }
+  if (V.music && (V.music.duck ?? 70) > 0) listenForSpeech().catch(() => {}); else V._speech = null;
+  if (V.music) { routeAudio(V.music.el); V.music.el.loop = true; applyVolumes(); V.music.el.currentTime = V.t % (V.music.el.duration || 1e9); V.music.el.play().catch(() => {}); }
   lastTs = performance.now();
   const step = (ts) => {
     if (!V.playing) return;
     const c = V.clips[curIdx], start = clipStart(curIdx);
-    if (c.kind === 'video') { const local = localFromMedia(c, c.el.currentTime); V.t = start + local; c.el.playbackRate = rateAt(c, local); }
+    if (c.kind === 'video' && c.el.seeking) { lastTs = ts; raf = requestAnimationFrame(step); return; } // jumping to the next piece of the same file
+    if (c.kind === 'video') { const local = localFromMedia(c, Math.max(c.in, c.el.currentTime)); V.t = start + local; c.el.playbackRate = rateAt(c, local); }
     else V.t += (ts - lastTs) / 1000;
     lastTs = ts;
-    if (V.t - start >= len(c) - 0.02 || (c.kind === 'video' && (c.el.ended || c.el.currentTime >= c.out - 0.01))) {
+    if (V.t - start >= len(c) - 0.02 || (c.kind === 'video' && !c.el.seeking && (c.el.ended || c.el.currentTime >= c.out - 0.01))) {
       if (curIdx + 1 < V.clips.length) { V.t = start + len(c); startClip(curIdx + 1, 0); }
       else { V.t = total(); pause(); draw(); onEnd && onEnd(); return; }
     }
-    syncOverlays(); draw();
+    syncOverlays(); applyVolumes(); draw();
     raf = requestAnimationFrame(step);
   };
   raf = requestAnimationFrame(step);
 }
 function pause() {
   V.playing = false; cancelAnimationFrame(raf); $('#ve-play').textContent = '▶';
-  [...V.clips, ...V.overlays].forEach((c) => c.kind === 'video' && c.el.pause()); if (V.music) V.music.el.pause();
+  [...V.clips, ...V.overlays, ...V.audios].forEach((c) => sounding(c) && c.el.pause()); VE.extra.paused && VE.extra.paused(); if (V.music) V.music.el.pause();
 }
 
 // ---------------------------------------------------------------- canvas drag
@@ -558,8 +638,9 @@ async function exportDialog() {
       <label class="field">Quality <select id="vx-q"><option value="low">Low (small file)</option><option value="medium">Medium</option><option value="high" selected>High (recommended)</option><option value="max">Maximum</option></select></label>
       <label class="field">Format <select id="vx-f"><option value="mp4">MP4 (best for socials)</option><option value="webm">WebM</option></select></label>
     </div>
+    <label class="field" data-vx="single bundle">How <select id="vx-how"><option value="fast">Fast and exact: every frame drawn (recommended)</option><option value="live">Record while it plays (fallback)</option></select></label>
     <div data-vx="bundle" hidden>
-      <p class="hint">Tick every platform you post to. All versions record in one pass.</p>
+      <p class="hint">Tick every platform you post to. All versions are made in one pass.</p>
       ${platformChecklist(cur ? [cur] : ['yt', 'tiktok', 'reels'])}
       <label class="field">Fit to other shapes <select id="vx-reframe"><option value="blur">Fit with blurred background (recommended)</option><option value="fill">Crop to fill</option><option value="fit">Letterbox (black bars)</option></select></label>
       <label class="row"><input type="checkbox" id="vx-covers" checked> Also make a cover image for each platform (from the current frame)</label>
@@ -572,7 +653,7 @@ async function exportDialog() {
         const upd = () => {
           const m = b.querySelector('#vx-mode').value; b.querySelectorAll('[data-vx]').forEach((el) => (el.hidden = !el.dataset.vx.split(' ').includes(m)));
           const p = PLATFORMS.find((x) => x.id === V.platform);
-          b.querySelector('#vx-note').textContent = m === 'single' ? `${p ? `${p.label}: ${p.note}` : 'Custom size.'} The video plays through once while recording (${fmt(total())}). Keep this screen open.` : m === 'bundle' ? 'Each platform gets its recommended size, frame rate and bitrate. A README with the specs is included.' : '';
+          b.querySelector('#vx-note').textContent = m === 'single' ? `${p ? `${p.label}: ${p.note}` : 'Custom size.'} Length ${fmt(total())}. Keep this screen open while it exports.` : m === 'bundle' ? 'Each platform gets its recommended size, frame rate and bitrate. A README with the specs is included.' : '';
         };
         b.querySelector('#vx-mode').addEventListener('change', upd); upd();
       },
@@ -590,14 +671,23 @@ async function exportDialog() {
     : [{ id: 'video', w: V.w, h: V.h, fps: pp ? pp.fps : 30, bps: (pp ? pp.mbps : 8 * (V.w * V.h) / (1920 * 1080)) * 1e6 * QUALITY_MULT[q] }];
   const reframeMode = mode === 'bundle' ? g('#vx-reframe') : 'fit';
   const mime = mimeFor(fmtPref); if (!mime) return toast('This device cannot record video.');
-  if (fmtPref === 'mp4' && !mime.startsWith('video/mp4')) toast('MP4 recording is not supported here, so the files will be WebM.', 4000);
+  if (g('#vx-how') !== 'fast' && fmtPref === 'mp4' && !mime.startsWith('video/mp4')) toast('MP4 recording is not supported here, so the files will be WebM.', 4000);
   const files = [];
   V.sel = null; V.recording = true; draw(true);
   if (mode === 'bundle' && r.el.querySelector('#vx-covers').checked) {
     for (const t of targets) { const c = document.createElement('canvas'); c.width = t.w; c.height = t.h; reframe(c.getContext('2d'), cv, t.w, t.h, reframeMode); files.push({ name: `${t.id}/${t.id}-cover-${t.w}x${t.h}.png`, data: pngWithDpi(await blobToBytes(await canvasToBlob(c)), dpi) }); }
   }
   if (mode === 'bundle' && r.el.querySelector('#vx-srt').checked && V.cues.length) { files.push({ name: 'captions.srt', data: toSrt(V.cues) }); files.push({ name: 'captions.vtt', data: toVtt(V.cues) }); }
-  ensureAudio(); [...V.clips, ...V.overlays].forEach((c) => c.kind === 'video' && routeAudio(c.el, c)); if (V.music) routeAudio(V.music.el, V.music);
+  const pack = async (blobs, type, ext) => {
+    if (mode === 'single') return toast(await exportFile(`${V.name.replace(/[^\w -]+/g, '').trim() || 'video'}-${V.w}x${V.h}.${ext}`, blobs[0], type), 6000);
+    for (let i = 0; i < targets.length; i++) files.push({ name: `${targets[i].id}/${targets[i].id}-${targets[i].w}x${targets[i].h}.${ext}`, data: await blobToBytes(blobs[i]) });
+    files.push({ name: 'README.md', data: specsReadme(ids, `Cover images: ${dpi} DPI PNG. Reframing: ${reframeMode}.\n`) }); toast(await exportFile(`social-bundle-${Date.now()}.zip`, makeZip(files), 'application/zip'), 6000);
+  };
+  if (g('#vx-how') === 'fast') {
+    let o = null; try { o = await VE.extra.fastExport(targets, fmtPref, reframeMode); } catch (e) { console.warn(e); toast('Fast export stopped: ' + (e.message || e) + '. Recording it instead…', 5000); } finally { V.recording = false; V.sel = prevSel; draw(true); }
+    if (o && o.cancelled) return toast('Export cancelled.'); if (o) return pack(o.blobs, o.type, o.ext); V.sel = null; V.recording = true;
+  }
+  ensureAudio(); [...V.clips, ...V.overlays, ...V.audios].forEach((c) => sounding(c) && routeAudio(c.el)); if (V.music) routeAudio(V.music.el);
   const recs = targets.map((t) => {
     const c = document.createElement('canvas'); c.width = t.w; c.height = t.h;
     const stream = c.captureStream(t.fps);
@@ -616,31 +706,32 @@ async function exportDialog() {
   recs.forEach((R) => R.rec.stop()); await Promise.all(recs.map((R) => R.done));
   onFrame = null; V.recording = false; V.sel = prevSel; draw();
   const type = mime.split(';')[0], ext = type === 'video/mp4' ? 'mp4' : 'webm';
-  if (mode === 'single') return toast(await exportFile(`video-${V.w}x${V.h}.${ext}`, new Blob(recs[0].chunks, { type }), type));
-  for (const R of recs) files.push({ name: `${R.t.id}/${R.t.id}-${R.t.w}x${R.t.h}.${ext}`, data: await blobToBytes(new Blob(R.chunks, { type })) });
-  files.push({ name: 'README.md', data: specsReadme(ids, `Cover images: ${dpi} DPI PNG. Reframing: ${reframeMode}.\n`) });
-  toast(await exportFile(`social-bundle-${Date.now()}.zip`, makeZip(files), 'application/zip'));
+  return pack(recs.map((R) => new Blob(R.chunks, { type })), type, ext);
 }
 
 // ---------------------------------------------------------------- actions
+const copyParts = (c) => ({ grade: { ...c.grade }, base: { ...c.base }, cut: { ...c.cut }, focus: { ...c.focus }, curve: c.curve ? c.curve.map((p) => p.slice()) : undefined });
+export async function setMusic(f, volume) { const m = await openMedia(f, 'audio'); if (V.music) V.music.el.pause(); if (volume !== undefined) $('#ve-music-vol').value = volume * 100; V.music = { el: m.el, file: m.file, name: f.name, volume: +$('#ve-music-vol').value / 100, duck: 70, fadeIn: 0.5, fadeOut: 1.5 }; VE.extra.music && VE.extra.music(); renderTracks(); }
 async function act(a, btn) {
   const it = selItem();
   switch (a) {
-    case 'add': return addMedia(await pickFiles('video/*,image/*'));
-    case 'addbroll': return addMedia(await pickFiles('video/*,image/*'), true);
+    case 'add': return addMedia(await pickFiles(VIDEO_ACCEPT + ',image/*,audio/*'));
+    case 'addbroll': return addMedia(await pickFiles(VIDEO_ACCEPT + ',image/*'), true);
     case 'addanim': case 'addanimov': {
       const an = getAnim && getAnim(); if (!an || !an.frames.length) return toast('Your animation is empty.');
       const d = an.holds.reduce((s, h) => s + h, 0) / an.fps;
-      const item = newItem('anim', an.name, { frames: an.frames, holds: an.holds, fps: an.fps, dur: d, out: d, fit: 'contain' });
+      const item = newItem('anim', an.name, { frames: an.frames, holds: an.holds, fps: an.fps, proj: an.proj, dur: d, out: d, fit: 'contain' });
+      if (an.audio) VE.extra.addAnimSound(an.audio, a === 'addanimov' ? V.t : total());
       captureEnd(item);
       if (a === 'addanimov') { item.start = V.t; V.overlays.push(item); V.sel = { type: 'ov', i: V.overlays.length - 1 }; }
       else { V.clips.push(item); V.sel = { type: 'clip', i: V.clips.length - 1 }; }
       renderTracks(); syncPanel(); draw(true); return toast('Animation added.');
     }
-    case 'music': { const f = await pickFile('audio/*,video/*'); if (!f) return; const el = new Audio(URL.createObjectURL(f)); el.preload = 'auto'; V.music = { el, name: f.name, volume: +$('#ve-music-vol').value / 100 }; renderTracks(); return; }
+    case 'music': { const f = await pickFile(AUDIO_ACCEPT); if (f) await setMusic(f); return; }
     case 'nomusic': if (V.music) { V.music.el.pause(); V.music = null; renderTracks(); } return;
     case 'clip': select({ type: 'clip', i: +btn.dataset.i }); V.t = clipStart(+btn.dataset.i) + 0.001; return draw(true);
     case 'trans': select({ type: 'clip', i: +btn.dataset.i }); V.t = clipStart(+btn.dataset.i); draw(true); $('#vi-transbox').scrollIntoView({ block: 'nearest' }); return;
+    case 'aud': select({ type: 'aud', i: +btn.dataset.i }); return;
     case 'ov': { const i = +btn.dataset.i, o = V.overlays[i]; select({ type: 'ov', i }); if (V.t < o.start || V.t > o.start + len(o)) V.t = o.start; return draw(true); }
     case 'text': { const i = +btn.dataset.i, t = V.texts[i]; select({ type: 'text', i }); if (V.t < t.start || V.t > t.end) V.t = t.start; return draw(true); }
     case 'play': return V.playing ? pause() : play();
@@ -653,7 +744,7 @@ async function act(a, btn) {
     }
     case 'loadfont': {
       const f = await pickFile('.otf,.ttf,.woff,.woff2,font/otf,font/ttf,font/woff,font/woff2'); if (!f) return;
-      try { const fam = 'VE-' + (uid++); const ff = new FontFace(fam, await f.arrayBuffer()); await ff.load(); document.fonts.add(ff); V.customFonts.push({ css: fam, label: f.name.replace(/\.\w+$/, '') }); refreshFonts(); toast('Font loaded: pick it from the font lists.'); }
+      try { const fam = 'VE-' + (uid++); const ff = new FontFace(fam, await f.arrayBuffer()); await ff.load(); document.fonts.add(ff); V.customFonts.push({ css: fam, label: f.name.replace(/\.\w+$/, ''), buf: await f.arrayBuffer() }); refreshFonts(); toast('Font loaded: pick it from the font lists.'); }
       catch { toast('Could not load that font file.'); }
       return;
     }
@@ -664,18 +755,17 @@ async function act(a, btn) {
     case 'split': {
       const L = locate(V.t); if (!L) return; const c = V.clips[L.i], at = mediaAt(c, L.local);
       if (at - c.in < 0.1 || c.out - at < 0.1) return toast('Move the playhead inside a clip to split it.');
-      const copy = { ...c, id: uid++, in: at, gain: null, _map: null, _capEl: null, keys: [], trans: { type: 'cut', dur: 0.6 }, grade: { ...c.grade }, base: { ...c.base }, curve: c.curve.map((p) => p.slice()) };
-      if (c.kind === 'video') copy.el = await loadVideo(c.url);
-      c.out = at; c._map = null; captureEnd(c); captureEnd(copy); V.clips.splice(L.i + 1, 0, copy); V.sel = { type: 'clip', i: L.i + 1 }; renderTracks(); syncPanel(); return toast('Clip split');
+      const copy = { ...c, id: uid++, in: at, gain: null, _map: null, _capEl: null, keys: [], trans: { type: 'cut', dur: 0.6 }, endFrame: null, ...copyParts(c), fadeIn: 0 };
+      c.fadeOut = 0; c.out = at; c._map = null; captureEnd(c); captureEnd(copy); V.clips.splice(L.i + 1, 0, copy); V.sel = { type: 'clip', i: L.i + 1 }; renderTracks(); syncPanel(); return toast('Clip split');
     }
     case 'delitem': {
-      if (!V.sel) return; const list = V.sel.type === 'clip' ? V.clips : V.sel.type === 'ov' ? V.overlays : V.texts;
-      const x = list[V.sel.i]; if (x && x.kind === 'video') x.el.pause(); list.splice(V.sel.i, 1); V.sel = null; V.t = Math.min(V.t, total()); renderTracks(); syncPanel(); return draw(true);
+      if (!V.sel) return; const list = listOf(V.sel.type);
+      const x = list[V.sel.i]; if (x && sounding(x)) x.el.pause(); list.splice(V.sel.i, 1); V.sel = null; V.t = Math.min(V.t, total()); renderTracks(); syncPanel(); return draw(true);
     }
     case 'dupitem': {
-      if (!it) return; const list = V.sel.type === 'clip' ? V.clips : V.sel.type === 'ov' ? V.overlays : V.texts;
-      const copy = { ...it, id: uid++, gain: null, _map: null, _capEl: null, keys: it.keys.map((k) => ({ ...k })), base: { ...it.base }, grade: { ...it.grade }, curve: it.curve ? it.curve.map((p) => p.slice()) : undefined };
-      if (it.kind === 'video') copy.el = await loadVideo(it.url);
+      if (!it) return; const list = listOf(V.sel.type);
+      const copy = { ...it, id: uid++, gain: null, _map: null, _capEl: null, keys: it.keys.map((k) => ({ ...k })), ...copyParts(it), _mc: null };
+      if (sounding(it) && V.sel.type !== 'clip') copy.el = (await openMedia(it.file, it.kind)).el; if (it.math) copy.math = structuredClone(it.math);
       list.splice(V.sel.i + 1, 0, copy); renderTracks(); return;
     }
     case 'startnow': if (it && V.sel.type !== 'clip') { const d = V.sel.type === 'text' ? it.end - it.start : 0; it.start = V.t; if (V.sel.type === 'text') it.end = V.t + d; syncPanel(); renderTracks(); draw(true); } return;
@@ -706,7 +796,7 @@ async function act(a, btn) {
       return;
     }
     case 'looksave': {
-      const name = prompt('Name for this look', LOOKS[lookGrade().preset]?.label || 'My look'); if (!name) return;
+      const name = await promptDlg('Save this look', 'Name', LOOKS[lookGrade().preset]?.label || 'My look'); if (!name) return;
       try { await saveProject('look', name, { app: 'creative-director', kind: 'look', version: 1, grade: lookGrade() }); await refreshMyLooks(); toast(`Saved "${name}" to My looks.`); } catch (e) { toast('Could not save: ' + e.message, 6000); }
       return;
     }
@@ -727,6 +817,7 @@ async function act(a, btn) {
     case 'captxt': if (!V.cues.length) return toast('No captions yet.'); return toast(await exportFile('transcript.txt', toTxt(V.cues), 'text/plain'));
     case 'capimport': { const f = await pickFile('.srt,.vtt,text/vtt'); if (!f) return; V.cues = parseSubs(await f.text()); renderCueList(); renderTracks(); draw(); return toast(`Imported ${V.cues.length} captions.`); }
     case 'vector': return vectorDialog();
+    default: return VE.extra.act && VE.extra.act(a, btn, it);
     case 'export': return exportDialog();
   }
 }
@@ -752,7 +843,7 @@ export function setVideoLook(id) { if (!LOOKS[id]) return false; V.grade = apply
 export async function addSvgOverlay(svgText, name = 'Vector graphic') {
   const safe = sanitizeSvg(svgText);
   const canvas = await svgToCanvas(safe, 2048);
-  const it = newItem('image', name, { el: canvas, url: null, svg: safe, dur: 600, out: 4, fit: 'contain', start: V.t, muted: true });
+  const it = newItem('image', name, { el: canvas, url: null, dur: 600, out: 4, fit: 'contain', start: V.t, muted: true });
   it.base = { x: 0, y: 0, s: 0.6, r: 0, o: 1 };
   captureEnd(it);
   V.overlays.push(it); V.sel = { type: 'ov', i: V.overlays.length - 1 };
@@ -798,3 +889,6 @@ async function vectorDialog() {
   } catch (e) { toast('Could not make the graphic: ' + (e.message || e), 8000); }
 }
 export function openVectorDialog() { return vectorDialog(); }
+
+Object.assign(VE, { act, draw, play, pause, select, renderTracks, syncPanel, syncTransformSliders, newItem, addMedia, selItem, selLocal, listOf, len, total, clipStart, mediaAt, localFromMedia, locate, span, captureEnd, sounding, evalT, refreshFonts, fontOptions, setFormat, copyParts, capSettings, syncCapControls, renderCueList, syncLookPanel, drawText, textBox, listenForSpeech, generateCaptions, routeAudio, applyVolumes, clock, canvas: () => cv, context: () => cx });
+export { fontOptions };

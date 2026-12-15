@@ -7,6 +7,7 @@
   <meta name="description" content="Creative Director by The Potential Dropout: draw frame-by-frame animation and design your own fonts. Free for noncommercial use." />
   <title>Creative Director by The Potential Dropout</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to the editor</a>
@@ -22,6 +23,8 @@
       <button role="tab" id="tab-pixel" aria-selected="false" aria-controls="panel-pixel" data-tab="pixel">Pixel Art</button>
       <button role="tab" id="tab-color" aria-selected="false" aria-controls="panel-color" data-tab="color">Colors</button>
       <button role="tab" id="tab-video" aria-selected="false" aria-controls="panel-video" data-tab="video">Video</button>
+      <button role="tab" id="tab-model" aria-selected="false" aria-controls="panel-model" data-tab="model">3D</button>
+      <button role="tab" id="tab-math" aria-selected="false" aria-controls="panel-math" data-tab="math">Math</button>
     </nav>
     <div class="top-actions">
       <a class="btn ghost web-only" id="get-apk" href="#" title="Download the Android app (phones and tablets)">
@@ -42,6 +45,7 @@
   <main id="main">
     <!-- ================= ANIMATION ================= -->
     <section class="mode" id="panel-anim" role="tabpanel" aria-labelledby="tab-anim">
+      <div class="session-bar" id="a-session" hidden><span>✏️ <strong>Drawing on your video.</strong> Add frames and draw; the video shows behind.</span><button class="btn" id="a-session-cancel">Cancel</button><button class="btn primary" id="a-session-done">✓ Done, put it on the video</button></div>
       <div class="filebar">
         <button class="btn" data-a="new">New</button>
         <button class="btn" data-a="open">Open</button>
@@ -189,6 +193,8 @@
           <button class="btn sm" data-a="copyframe" title="Copy frame (Ctrl+C)">Copy</button>
           <button class="btn sm" data-a="pasteframe" title="Paste copied frame after this one (Ctrl+V)">Paste</button>
           <button class="btn sm" data-a="delframe" title="Delete frame (Delete)">🗑 Delete</button>
+          <button class="btn sm" data-a="between" title="Draw the frames between two poses">⇢ In-betweens</button>
+          <button class="btn sm" data-a="sound" id="a-sound" aria-pressed="false" title="Add a sound to draw to">🎵 Sound</button>
           <span class="sep"></span>
           <button class="btn sm onion-btn" data-a="onion" id="a-onion" aria-pressed="true" title="Onion skin: show the previous frame faintly (U)">🧅 Onion</button>
           <label class="onion-op" title="Onion skin opacity"><input type="range" id="a-onion-op" min="5" max="90" value="30" aria-label="Onion skin opacity" /><span id="a-onion-op-v">30%</span></label>
@@ -418,7 +424,7 @@
         <aside class="ve-side">
           <details open id="ve-item" hidden><summary id="vi-title">Item</summary>
             <div id="vi-media">
-              <div class="grid2">
+              <div class="grid2" id="vi-trim">
                 <label class="field">Start at (s) <input type="number" id="vi-in" step="0.1" min="0" /></label>
                 <label class="field">End at (s) <input type="number" id="vi-out" step="0.1" min="0" /></label>
               </div>
@@ -459,7 +465,8 @@
               <label class="row col">Entrance <select id="vt-anim"></select></label>
               <button class="btn sm" data-ve="startnow">Start at playhead</button>
             </div>
-            <h4>Position, scale &amp; keyframes</h4>
+            <div id="vi-extra"></div>
+            <div id="vi-motion"><h4>Position, scale &amp; keyframes</h4>
             <label class="row col">X <input type="range" id="vk-x" min="-100" max="100" value="0" /></label>
             <label class="row col">Y <input type="range" id="vk-y" min="-100" max="100" value="0" /></label>
             <label class="row col">Scale <input type="range" id="vk-s" min="5" max="400" value="100" /></label>
@@ -467,7 +474,7 @@
             <label class="row col">Opacity <input type="range" id="vk-o" min="0" max="100" value="100" /></label>
             <p class="hint" id="vk-count"></p>
             <div class="btn-wrap"><button class="btn sm" data-ve="keyprev" aria-label="Previous keyframe">◀◆</button><button class="btn sm primary" data-ve="keyadd">◆ Add keyframe</button><button class="btn sm" data-ve="keynext" aria-label="Next keyframe">◆▶</button><button class="btn sm" data-ve="keydel">Delete keyframe</button><button class="btn sm" data-ve="keyclear">Clear all</button></div>
-            <div class="btn-wrap"><span class="hint">Motion presets:</span><button class="btn sm" data-ve="kb-in">Slow zoom in</button><button class="btn sm" data-ve="kb-out">Slow zoom out</button><button class="btn sm" data-ve="kb-pan">Pan</button><button class="btn sm" data-ve="kb-pop">Pop in</button></div>
+            <div class="btn-wrap"><span class="hint">Motion presets:</span><button class="btn sm" data-ve="kb-in">Slow zoom in</button><button class="btn sm" data-ve="kb-out">Slow zoom out</button><button class="btn sm" data-ve="kb-pan">Pan</button><button class="btn sm" data-ve="kb-pop">Pop in</button></div></div>
             <div class="btn-wrap"><button class="btn sm" data-ve="left">◀ Move</button><button class="btn sm" data-ve="right">Move ▶</button><button class="btn sm" data-ve="split">✂ Split at playhead</button><button class="btn sm" data-ve="dupitem">Duplicate</button><button class="btn sm" data-ve="delitem">Delete</button></div>
           </details>
 
@@ -511,20 +518,27 @@
           </details>
         </aside>
       </div>
-      <div class="timeline ve-timeline">
+      <div class="timeline ve-timeline" id="ve-timeline">
+        <div class="ve-sizer" id="ve-sizer" role="separator" aria-orientation="horizontal" aria-label="Drag to resize the timeline" tabindex="0"></div>
         <div class="tl-controls">
           <button class="btn sm" data-ve="start" aria-label="Go to start">⏮</button>
           <button class="btn sm primary play" data-ve="play" id="ve-play" aria-label="Play or pause">▶</button>
           <input type="range" id="ve-seek" min="0" max="1000" value="0" aria-label="Playhead" class="ve-seek" />
           <span class="frame-count" id="ve-time">0:00.0 / 0:00.0</span>
+          <span class="ve-zoom"><button class="btn sm" data-ve="zoomout" aria-label="Zoom timeline out">−</button><input type="range" id="ve-zoom" min="0" max="530" value="0" aria-label="Timeline zoom" /><button class="btn sm" data-ve="zoomin" aria-label="Zoom timeline in">+</button><button class="btn sm" data-ve="zoomfit">Fit</button><button class="btn sm" data-ve="tlsize" id="ve-tlsize" aria-label="Expand or shrink the timeline">⤢</button></span>
         </div>
-        <div class="ve-track"><span class="ve-label">Main</span><div class="ve-row" id="ve-clips"></div></div>
-        <div class="ve-track"><span class="ve-label">B-roll</span><div class="ve-row ve-abs" id="ve-ovs"></div></div>
-        <div class="ve-track"><span class="ve-label">Titles</span><div class="ve-row ve-abs" id="ve-texts"></div></div>
-        <div class="ve-track"><span class="ve-label">Captions</span><div class="ve-row ve-abs" id="ve-captrack"></div></div>
-        <div class="ve-track"><span class="ve-label">Music</span><div class="ve-row" id="ve-musictrack"></div></div>
+        <div class="ve-tracks" id="ve-tracks"><div class="ve-inner"><i class="ve-head" id="ve-head"></i>
+          <div class="ve-track"><span class="ve-label">Main</span><div class="ve-row ve-abs" id="ve-clips"></div></div>
+          <div class="ve-track"><span class="ve-label">Overlays</span><div class="ve-row ve-abs" id="ve-ovs"></div></div>
+          <div class="ve-track"><span class="ve-label">Titles</span><div class="ve-row ve-abs" id="ve-texts"></div></div>
+          <div class="ve-track"><span class="ve-label">Captions</span><div class="ve-row ve-abs" id="ve-captrack"></div></div>
+          <div class="ve-track"><span class="ve-label">Sound</span><div class="ve-row ve-abs" id="ve-auds"></div></div>
+          <div class="ve-track"><span class="ve-label">Music</span><div class="ve-row" id="ve-musictrack"></div></div>
+        </div></div>
       </div>
     </section>
+    <section class="mode" id="panel-model" role="tabpanel" aria-labelledby="tab-model" hidden></section>
+    <section class="mode" id="panel-math" role="tabpanel" aria-labelledby="tab-math" hidden></section>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

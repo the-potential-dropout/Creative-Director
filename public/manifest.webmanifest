@@ -1,0 +1,11 @@
+{
+  "name": "Creative Director by The Potential Dropout",
+  "short_name": "Creative Director",
+  "description": "Draw animations, design fonts, make pixel art and palettes, and edit videos. Works offline.",
+  "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#14121a", "theme_color": "#14121a",
+  "categories": ["graphics", "video", "productivity"],
+  "icons": [
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

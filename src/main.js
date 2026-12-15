@@ -2,11 +2,14 @@ import './styles.css';
 import { Browser } from '@capacitor/browser';
 import { $, $$, toast, dialog, esc, md } from './ui.js';
 import { isNative, desktop, storageMode, storageLocation, chooseFolder, useBuiltInStorage, reconnectFolder, folderNeedsPermission, canPickWebFolder, APP_DIR } from './storage.js';
-import { initAnimator, onAnimShown, animHasUnsaved, usePalette, receiveImage, getAnimationData, getCurrentFrameCanvas, setBackgroundFromCanvas, addTextToFrame } from './animator.js';
+import { initAnimator, onAnimShown, animHasUnsaved, usePalette, receiveImage, getAnimationData, getCurrentFrameCanvas, setBackgroundFromCanvas, addTextToFrame, drawOver, inDrawSession, endDrawSession } from './animator.js';
 import { initFonts, onFontShown, fontHasUnsaved, getDesignedFont } from './fonts.js';
 import { initPixelTab, receivePixelImage, usePixelPalette, getPixelResult } from './pixeltab.js';
 import { initPaletteTab, paletteFromCanvas, currentPalette } from './palette.js';
-import { initVideoEditor, onVideoShown, addImageClip, addAnimationClip, setTextSwatches, getVideoFrameCanvas, addDesignedTitle, getCaptions, setCaptions, addTitleText, setVideoLook, openVectorDialog } from './videoeditor.js';
+import { initVideoEditor, onVideoShown, addImageClip, addAnimationClip, setTextSwatches, getVideoFrameCanvas, addDesignedTitle, getCaptions, setCaptions, addTitleText, setVideoLook, openVectorDialog, addSvgOverlay, VE } from './videoeditor.js';
+import { initVideo2, offerRecovery, videoHasUnsaved, addMath } from './video2.js';
+import { initMathTab, onMathShown, mathHasUnsaved } from './mathtab.js';
+import { initViewer3D, onModelShown, hasModel, getModelPicture } from './viewer3d.js';
 import { initAI, openAI } from './ai.js';
 import TERMS from '../TERMS.md?raw';
 import PRIVACY from '../PRIVACY.md?raw';
@@ -37,12 +40,13 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------------- tabs
-const TABS = ['anim', 'font', 'pixel', 'color', 'video'];
-function showTab(t) {
+const TABS = ['anim', 'font', 'pixel', 'color', 'video', 'model', 'math'];
+export function showTab(t) {
+  if (inDrawSession() && t !== 'anim') return toast('You\'re drawing on your video. Press Done or Cancel first.', 4000);
   $$('.tabs [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
   for (const id of TABS) $('#panel-' + id).hidden = t !== id;
   $$('.props').forEach((p) => p.classList.remove('open'));
-  if (t === 'anim') onAnimShown(); else if (t === 'font') onFontShown(); else if (t === 'video') onVideoShown();
+  if (t === 'anim') onAnimShown(); else if (t === 'font') onFontShown(); else if (t === 'video') onVideoShown(); else if (t === 'model') onModelShown(); else if (t === 'math') onMathShown();
   try { localStorage.setItem('cd-tab', t); } catch { /* ignore */ }
 }
 $$('.tabs [role=tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -53,9 +57,9 @@ $('.tabs').addEventListener('keydown', (e) => {
 });
 
 // ---------------- storage (where Save puts things)
-const WIN_CMD = `mkdir "%USERPROFILE%\\Documents\\${APP_DIR}\\Animations" "%USERPROFILE%\\Documents\\${APP_DIR}\\Fonts" "%USERPROFILE%\\Documents\\${APP_DIR}\\Palettes" 2>nul & explorer "%USERPROFILE%\\Documents\\${APP_DIR}"`;
-const PS_CMD = `New-Item -ItemType Directory -Force -Path "$HOME\\Documents\\${APP_DIR}\\Animations","$HOME\\Documents\\${APP_DIR}\\Fonts","$HOME\\Documents\\${APP_DIR}\\Palettes" | Out-Null; explorer "$HOME\\Documents\\${APP_DIR}"`;
-const MAC_CMD = `mkdir -p ~/Documents/"${APP_DIR}"/{Animations,Fonts,Palettes} && open ~/Documents/"${APP_DIR}"`;
+const WIN_CMD = `mkdir "%USERPROFILE%\\Documents\\${APP_DIR}\\Animations" "%USERPROFILE%\\Documents\\${APP_DIR}\\Fonts" "%USERPROFILE%\\Documents\\${APP_DIR}\\Palettes" "%USERPROFILE%\\Documents\\${APP_DIR}\\Videos" 2>nul & explorer "%USERPROFILE%\\Documents\\${APP_DIR}"`;
+const PS_CMD = `New-Item -ItemType Directory -Force -Path "$HOME\\Documents\\${APP_DIR}\\Animations","$HOME\\Documents\\${APP_DIR}\\Fonts","$HOME\\Documents\\${APP_DIR}\\Palettes","$HOME\\Documents\\${APP_DIR}\\Videos" | Out-Null; explorer "$HOME\\Documents\\${APP_DIR}"`;
+const MAC_CMD = `mkdir -p ~/Documents/"${APP_DIR}"/{Animations,Fonts,Palettes,Videos} && open ~/Documents/"${APP_DIR}"`;
 async function openStorage() {
   const mode = storageMode(), where = await storageLocation();
   const copyBtn = (id) => `<button class="btn sm" data-copy="${id}">Copy</button>`;
@@ -121,6 +125,11 @@ const SEND = {
     ['pixel', '👾 Pixel Art', 'Use these colours as the pixel-art palette', async () => { const p = currentPalette(); if (p) usePixelPalette(p.colors, p.name); }],
     ['video', '🎬 Video editor', 'Use these colours for text', async () => { const p = currentPalette(); if (p) setTextSwatches(p.colors); }],
   ],
+  model: [
+    ['video', '🎬 Video editor', 'Add this view as a see-through picture (use Record for a moving clip)', async () => { const c = await getModelPicture(); await VE.addPicture(c, '3D picture'); }],
+    ['pixel', '👾 Pixel Art', 'Turn this view into pixel art', async () => receivePixelImage(await getModelPicture(), '3D model')],
+    ['anim', '✏️ Animation', 'Trace over this view', async () => setBackgroundFromCanvas(await getModelPicture())],
+  ],
   video: [
     ['pixel', '👾 Pixel Art', 'Turn the current video frame into pixel art', async () => receivePixelImage(getVideoFrameCanvas(), 'Video frame')],
     ['color', '🎨 Colors', 'Pull a colour palette from the current video frame', async () => paletteFromCanvas(getVideoFrameCanvas(), 'Video frame')],
@@ -131,6 +140,7 @@ async function sendMenu(from) {
   const items = SEND[from] || [];
   if (from === 'font' && !getDesignedFont()) return toast('Your font is still loading. Try again in a moment.');
   if (from === 'pixel' && !getPixelResult()) return toast('Add an image in Pixel Art first.');
+  if (from === 'model' && !hasModel()) return toast('Open a 3D or CAD file first.');
   if (from === 'color' && !currentPalette()) return toast('Make a palette first.');
   const r = await dialog(`<h2>Send to…</h2><div class="send-list">${items.map(([, label, desc], i) =>
     `<button class="btn" data-go="${i}"><strong>${esc(label)}</strong>&nbsp;— ${esc(desc)}</button>`).join('')}</div>`,
@@ -231,7 +241,7 @@ $('#check-updates').addEventListener('click', async () => {
 
 $('#donate').addEventListener('click', (e) => { if (isNative) { e.preventDefault(); openExternal(PATREON); } });
 
-window.addEventListener('beforeunload', (e) => { if (!isNative && (animHasUnsaved() || fontHasUnsaved())) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { if (!isNative && (animHasUnsaved() || fontHasUnsaved() || videoHasUnsaved() || mathHasUnsaved())) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------------- start
 initAnimator();
@@ -239,6 +249,11 @@ initFonts();
 initPixelTab(async (canvas) => { showTab('anim'); if (await receiveImage(canvas)) toast('Added to your animation.'); });
 initPaletteTab((colors, name) => { usePalette(colors, name); setTextSwatches(colors); showTab('anim'); toast(`Using "${name}" in the animation.`); });
 initVideoEditor({ getAnimation: getAnimationData, getFont: getDesignedFont });
+VE.addSvg = (t) => addSvgOverlay(t);
+initViewer3D({ toVideo: async (file) => { showTab('video'); await VE.addMedia([file], true); toast('3D clip added as an overlay.'); } });
+initMathTab({ fontOptions: () => VE.fontOptions(), toVideo: async (m) => { showTab('video'); try { await addMath(m); toast('Maths added as an overlay at the playhead.'); } catch (e) { toast(e.message, 6000); } } });
+initVideo2({ designedFont: getDesignedFont, palette: usePalette, showMath: () => showTab('math'), draw: async (o) => { showTab('anim'); try { return await drawOver(o); } finally { showTab('video'); } } });
+$('#a-session-done').addEventListener('click', () => endDrawSession(true)); $('#a-session-cancel').addEventListener('click', () => endDrawSession(false));
 initAI({ getCaptions, setCaptions, usePalette: (c, n) => { usePalette(c, n); setTextSwatches(c); }, addTitle: (t) => { showTab('video'); addTitleText(t); }, setVideoLook: (id) => { showTab('video'); return setVideoLook(id); }, vector: () => { showTab('video'); return openVectorDialog(); } });
 $('#open-ai').addEventListener('click', openAI);
 $('#get-desktop').addEventListener('click', async (e) => {
@@ -261,4 +276,5 @@ try { start = localStorage.getItem('cd-tab') || 'anim'; } catch { /* ignore */ }
 showTab(TABS.includes(start) ? start : 'anim');
 firstRun().then(async () => {
   if (await folderNeedsPermission()) toast('Tap Storage, then Reconnect folder, to keep saving into your Creative Director folder.', 8000);
+  offerRecovery().catch((e) => console.warn(e));
 });

@@ -18,7 +18,8 @@ export function toast(msg, ms = 3200) {
  */
 export function dialog(html, buttons = [{ label: 'OK', value: true, primary: true }], { dismissable = true, onOpen } = {}) {
   const d = $('#dlg');
-  const body = $('#dlg-body');
+  // a fresh element each time, so handlers from earlier dialogs can't fire again
+  const body = $('#dlg-body').cloneNode(false); $('#dlg-body').replaceWith(body);
   body.innerHTML = html + `<div class="dlg-actions">${buttons.map((b, i) =>
     `<button class="btn ${b.primary ? 'primary' : ''}" data-i="${i}" type="button">${esc(b.label)}</button>`).join('')}</div>`;
   return new Promise((res) => {

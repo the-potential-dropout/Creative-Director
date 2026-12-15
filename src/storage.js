@@ -12,8 +12,8 @@ export const isNative = Capacitor.isNativePlatform();
 export const desktop = typeof window !== 'undefined' && window.cdDesktop ? window.cdDesktop : null;
 export const APP_DIR = 'Creative Director';
 const FolderAccess = registerPlugin('FolderAccess');
-const SUB = { anim: 'Animations', font: 'Fonts', palette: 'Palettes', look: 'Looks' };
-const EXT = { anim: '.cdanim', font: '.cdfont', palette: '.json', look: '.cdlook' };
+const SUB = { anim: 'Animations', font: 'Fonts', palette: 'Palettes', look: 'Looks', video: 'Videos', brand: 'Brand Kits', math: 'Math' };
+const EXT = { anim: '.cdanim', font: '.cdfont', palette: '.json', look: '.cdlook', video: '.cdvideo', brand: '.cdbrand', math: '.cdmath' };
 const CFG_KEY = 'cd-storage';
 
 export const canPickWebFolder = !isNative && typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -25,10 +25,11 @@ function setCfg(c) { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } c
 let dbp = null;
 function db() {
   if (!dbp) dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('creative-director', 2);
+    const r = indexedDB.open('creative-director', 3);
     r.onupgradeneeded = () => {
       if (!r.result.objectStoreNames.contains('projects')) r.result.createObjectStore('projects');
       if (!r.result.objectStoreNames.contains('handles')) r.result.createObjectStore('handles');
+      if (!r.result.objectStoreNames.contains('media')) r.result.createObjectStore('media');
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -249,4 +250,23 @@ export function pickFiles(accept) {
     i.addEventListener('cancel', () => { res([]); i.remove(); });
     document.body.appendChild(i); i.click();
   });
+}
+
+// ---------------------------------------------------------------- media library (video projects and brand kits)
+// Clips, pictures, sound and drawings used by video projects are copied into this app's own storage on the device,
+// so a project reopens even if the original file moved. Unused copies are removed by cleanMedia().
+export async function putMedia(blob, name = '') {
+  const id = crypto.randomUUID();
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  await idb('media', 'readwrite', (s) => s.put({ blob, name, at: Date.now() }, id)); return id;
+}
+export async function getMedia(id) { if (!id) return null; const r = await idb('media', 'readonly', (s) => s.get(id)).catch(() => null); return r && r.blob ? (r.blob instanceof File ? r.blob : new File([r.blob], r.name || 'media', { type: r.blob.type })) : null; }
+export const putDraft = (key, data) => idb('media', 'readwrite', (s) => s.put({ draft: data, at: Date.now() }, 'draft:' + key));
+export const getDraft = (key) => idb('media', 'readonly', (s) => s.get('draft:' + key)).catch(() => null);
+export const clearDraft = (key) => idb('media', 'readwrite', (s) => s.delete('draft:' + key)).catch(() => {});
+/** Delete stored media that isn't in `used`. Anything added in the last day is kept, in case it's being edited elsewhere. */
+export async function cleanMedia(used) {
+  const keys = await idb('media', 'readonly', (s) => s.getAllKeys()); let n = 0;
+  for (const k of keys) { if (String(k).startsWith('draft:') || used.has(k)) continue; const r = await idb('media', 'readonly', (s) => s.get(k)); if (!r || Date.now() - r.at > 864e5) { await idb('media', 'readwrite', (s) => s.delete(k)); n++; } }
+  return n;
 }
