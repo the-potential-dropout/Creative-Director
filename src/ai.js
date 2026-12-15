@@ -8,6 +8,7 @@ let hooks = {};
 export function initAI(h) { hooks = h; }
 
 const ACTIONS = [
+  { id: 'vector', label: '✨ Design a vector graphic overlay for my video', direct: true },
   { id: 'titles', label: 'Title & hook ideas for my video', input: 'What is the video about?', build: (x) => `Write 6 short, punchy video titles or opening hooks for a video about: ${x}. Return one per line, no numbering, no quotes.` },
   { id: 'fixcaps', label: 'Fix spelling & punctuation in my captions', build: (_x, caps) => `Fix spelling, capitalization and punctuation in these video captions. Keep the meaning and keep exactly ${caps.length} items in the same order. Return ONLY a JSON array of strings.\n${JSON.stringify(caps.map((c) => c.text))}` },
   { id: 'translate', label: 'Translate my captions', input: 'Translate to which language?', build: (x, caps) => `Translate these video captions into ${x}. Keep exactly ${caps.length} items in the same order, natural and short. Return ONLY a JSON array of strings.\n${JSON.stringify(caps.map((c) => c.text))}` },
@@ -41,6 +42,7 @@ export async function openAI() {
       },
     });
   if (r.value !== 'run') return;
+  if (r.el.querySelector('#ai-a').value === 'vector') return hooks.vector();
   const p = providers[+r.el.querySelector('#ai-p').value], model = r.el.querySelector('#ai-m').value, a = ACTIONS.find((x) => x.id === r.el.querySelector('#ai-a').value), input = r.el.querySelector('#ai-in').value.trim();
   if (a.input && !input) return toast('Type something for the AI first.');
   const caps = hooks.getCaptions ? hooks.getCaptions() : [];

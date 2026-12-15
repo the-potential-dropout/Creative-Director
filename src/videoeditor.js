@@ -2,7 +2,8 @@
 // keyframes, colour looks (LUTs) and effects, speed & speed curves (with or without pitch change),
 // on-device captions, social formats, danger-zone guides, and single or multi-platform bundle export.
 import { $, toast, dialog, esc } from './ui.js';
-import { exportFile, pickFile, pickFiles, listProjects, saveProject, loadProject } from './storage.js';
+import { exportFile, pickFile, pickFiles, listProjects, saveProject, loadProject, desktop } from './storage.js';
+import { sanitizeSvg, svgToCanvas, svgPrompt, SVG_IDEAS } from './svg.js';
 import { makeZip, canvasToBlob, blobToBytes } from './files.js';
 import { PLATFORMS, ZONES, DPI, QUALITY_MULT, drawSafeZone, reframe, pngWithDpi, platformChecklist, specsReadme, mimeFor } from './socials.js';
 import { LOOKS, EFFECTS, ADJUST, newGrade, isNeutral, applyPreset, applyGrade, lookOptions, parseCube, gradingAvailable } from './grade.js';
@@ -725,6 +726,7 @@ async function act(a, btn) {
     case 'capvtt': if (!V.cues.length) return toast('No captions yet.'); return toast(await exportFile('captions.vtt', toVtt(V.cues), 'text/vtt'));
     case 'captxt': if (!V.cues.length) return toast('No captions yet.'); return toast(await exportFile('transcript.txt', toTxt(V.cues), 'text/plain'));
     case 'capimport': { const f = await pickFile('.srt,.vtt,text/vtt'); if (!f) return; V.cues = parseSubs(await f.text()); renderCueList(); renderTracks(); draw(); return toast(`Imported ${V.cues.length} captions.`); }
+    case 'vector': return vectorDialog();
     case 'export': return exportDialog();
   }
 }
@@ -745,3 +747,54 @@ export function setCaptions(cues) { V.cues = cues; renderCueList(); renderTracks
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-vsw]'); if (!b) return; const t = selItem(); if (t && V.sel.type === 'text') { t.color = b.dataset.vsw; $('#vt-color').value = t.color; draw(); } });
 export function addTitleText(text) { act('addtext').then(() => { const t = V.texts[V.texts.length - 1]; if (t) { t.text = text; syncPanel(); renderTracks(); draw(); } }); }
 export function setVideoLook(id) { if (!LOOKS[id]) return false; V.grade = applyPreset(V.grade, id); V.lookTarget = 'video'; syncLookPanel(); draw(true); return true; }
+
+// ---------------------------------------------------------------- vector graphics (AI-designed or pasted SVG)
+export async function addSvgOverlay(svgText, name = 'Vector graphic') {
+  const safe = sanitizeSvg(svgText);
+  const canvas = await svgToCanvas(safe, 2048);
+  const it = newItem('image', name, { el: canvas, url: null, svg: safe, dur: 600, out: 4, fit: 'contain', start: V.t, muted: true });
+  it.base = { x: 0, y: 0, s: 0.6, r: 0, o: 1 };
+  captureEnd(it);
+  V.overlays.push(it); V.sel = { type: 'ov', i: V.overlays.length - 1 };
+  renderTracks(); syncPanel(); draw(true);
+}
+async function vectorDialog() {
+  let providers = [];
+  if (desktop) { try { providers = await desktop.ai.detect(); } catch { /* none */ } }
+  const r = await dialog(`<h2>Vector graphic overlay</h2>
+    <label class="field">Describe the graphic <textarea id="vg-desc" rows="3" placeholder="${esc(SVG_IDEAS[0])}"></textarea></label>
+    <div class="btn-wrap" id="vg-ideas">${SVG_IDEAS.slice(1, 7).map((x) => `<button class="btn sm" data-idea="${esc(x)}">${esc(x.split(':')[0].slice(0, 34))}</button>`).join('')}</div>
+    ${providers.length ? `<label class="field">Design it with <select id="vg-ai">${providers.map((p, i) => `<option value="${i}">${esc(p.label)}${p.models[0] ? ' · ' + esc(p.models[0]) : ''}</option>`).join('')}</select></label>`
+      : `<p class="hint">${desktop ? 'No AI found on this computer (see the 🤖 AI button for setup). ' : ''}Copy the prompt into any AI chat (Claude, ChatGPT, Gemini…), then paste the SVG code it gives you below.</p>`}
+    <div class="btn-wrap"><button class="btn sm" id="vg-copy">Copy prompt for any AI</button><button class="btn sm" id="vg-file">Import .svg file</button></div>
+    <label class="field">…or paste SVG code <textarea id="vg-code" rows="5" placeholder="<svg …>…</svg>"></textarea></label>
+    <div id="vg-preview" class="vg-preview" aria-live="polite"></div>
+    <p class="hint">The graphic goes on the B-roll / overlay track at the playhead. Move, scale, keyframe and blend it like any overlay. Review AI designs before publishing.</p>`,
+    [{ label: 'Cancel', value: null }, ...(providers.length ? [{ label: '✨ Generate with AI', value: 'ai' }] : []), { label: 'Add pasted SVG', value: 'paste', primary: true }], {
+      onOpen: (b) => {
+        const desc = () => b.querySelector('#vg-desc').value.trim() || SVG_IDEAS[0];
+        b.querySelector('#vg-ideas').addEventListener('click', (e) => { const x = e.target.closest('[data-idea]'); if (x) b.querySelector('#vg-desc').value = x.dataset.idea; });
+        b.querySelector('#vg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(svgPrompt(desc(), V.w, V.h, V.swatches)); toast('Prompt copied. Paste it into your AI chat.'); } catch { toast('Could not copy.'); } });
+        b.querySelector('#vg-file').addEventListener('click', async () => { const f = await pickFile('.svg,image/svg+xml'); if (f) { b.querySelector('#vg-code').value = await f.text(); preview(); } });
+        const preview = async () => {
+          const box = b.querySelector('#vg-preview'); box.textContent = '';
+          try { const c = await svgToCanvas(sanitizeSvg(b.querySelector('#vg-code').value), 600); c.className = 'vg-canvas'; box.appendChild(c); } catch (e) { if (b.querySelector('#vg-code').value.trim()) box.textContent = e.message; }
+        };
+        b.querySelector('#vg-code').addEventListener('input', preview);
+      },
+    });
+  if (!r.value) return;
+  const description = r.el.querySelector('#vg-desc').value.trim() || SVG_IDEAS[0];
+  try {
+    if (r.value === 'paste') { const code = r.el.querySelector('#vg-code').value; if (!code.trim()) return toast('Paste SVG code or import an .svg file first.'); await addSvgOverlay(code, description.slice(0, 40)); return toast('Vector graphic added as an overlay.'); }
+    const p = providers[+r.el.querySelector('#vg-ai').value];
+    toast(`${p.label} is designing your graphic…`, 180000);
+    const out = await desktop.ai.run({ provider: p.id, model: p.models[0] || '', prompt: svgPrompt(description, V.w, V.h, V.swatches) });
+    const safe = sanitizeSvg(out), c = await svgToCanvas(safe, 600);
+    const ok = await dialog('<h2>Use this design?</h2><div class="vg-preview" id="vg-ok"></div>', [{ label: 'Discard', value: false }, { label: 'Try again', value: 'again' }, { label: 'Add to video', value: true, primary: true }],
+      { onOpen: (b) => { c.className = 'vg-canvas'; b.querySelector('#vg-ok').appendChild(c); } });
+    if (ok.value === true) { await addSvgOverlay(safe, description.slice(0, 40)); toast('AI graphic added as an overlay.'); }
+    else if (ok.value === 'again') return vectorDialog();
+  } catch (e) { toast('Could not make the graphic: ' + (e.message || e), 8000); }
+}
+export function openVectorDialog() { return vectorDialog(); }

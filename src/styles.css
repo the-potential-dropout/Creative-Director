@@ -355,3 +355,7 @@ fieldset.plat { border: 1px solid var(--line); border-radius: 10px; margin: 8px 
 fieldset.plat legend { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
 fieldset.plat .row { margin: 3px 0; }
 fieldset.plat small { margin-left: auto; }
+
+.vg-preview { margin: 8px 0; min-height: 0; background: repeating-conic-gradient(#2a2633 0 25%, #1f1c27 0 50%) 0 0 / 16px 16px; border-radius: 10px; display: flex; justify-content: center; }
+.vg-preview:empty { display: none; }
+.vg-canvas { max-width: 100%; max-height: 260px; }

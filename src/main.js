@@ -6,7 +6,7 @@ import { initAnimator, onAnimShown, animHasUnsaved, usePalette, receiveImage, ge
 import { initFonts, onFontShown, fontHasUnsaved, getDesignedFont } from './fonts.js';
 import { initPixelTab, receivePixelImage, usePixelPalette, getPixelResult } from './pixeltab.js';
 import { initPaletteTab, paletteFromCanvas, currentPalette } from './palette.js';
-import { initVideoEditor, onVideoShown, addImageClip, addAnimationClip, setTextSwatches, getVideoFrameCanvas, addDesignedTitle, getCaptions, setCaptions, addTitleText, setVideoLook } from './videoeditor.js';
+import { initVideoEditor, onVideoShown, addImageClip, addAnimationClip, setTextSwatches, getVideoFrameCanvas, addDesignedTitle, getCaptions, setCaptions, addTitleText, setVideoLook, openVectorDialog } from './videoeditor.js';
 import { initAI, openAI } from './ai.js';
 import TERMS from '../TERMS.md?raw';
 import PRIVACY from '../PRIVACY.md?raw';
@@ -239,7 +239,7 @@ initFonts();
 initPixelTab(async (canvas) => { showTab('anim'); if (await receiveImage(canvas)) toast('Added to your animation.'); });
 initPaletteTab((colors, name) => { usePalette(colors, name); setTextSwatches(colors); showTab('anim'); toast(`Using "${name}" in the animation.`); });
 initVideoEditor({ getAnimation: getAnimationData, getFont: getDesignedFont });
-initAI({ getCaptions, setCaptions, usePalette: (c, n) => { usePalette(c, n); setTextSwatches(c); }, addTitle: (t) => { showTab('video'); addTitleText(t); }, setVideoLook: (id) => { showTab('video'); return setVideoLook(id); } });
+initAI({ getCaptions, setCaptions, usePalette: (c, n) => { usePalette(c, n); setTextSwatches(c); }, addTitle: (t) => { showTab('video'); addTitleText(t); }, setVideoLook: (id) => { showTab('video'); return setVideoLook(id); }, vector: () => { showTab('video'); return openVectorDialog(); } });
 $('#open-ai').addEventListener('click', openAI);
 $('#get-desktop').addEventListener('click', async (e) => {
   e.preventDefault();
