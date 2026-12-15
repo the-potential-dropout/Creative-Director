@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#14121a" />
+  <meta name="description" content="Creative Director by The Potential Dropout: draw frame-by-frame animation and design your own fonts. Free for noncommercial use." />
+  <title>Creative Director by The Potential Dropout</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the editor</a>
+
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <img src="./icon.svg" alt="" width="28" height="28" />
+      <span class="brand-name">Creative Director <small class="by">by The Potential Dropout</small></span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Studio mode">
+      <button role="tab" id="tab-anim" aria-selected="true" aria-controls="panel-anim" data-tab="anim">Animate</button>
+      <button role="tab" id="tab-font" aria-selected="false" aria-controls="panel-font" data-tab="font">Fonts</button>
+      <button role="tab" id="tab-pixel" aria-selected="false" aria-controls="panel-pixel" data-tab="pixel">Pixel Art</button>
+      <button role="tab" id="tab-color" aria-selected="false" aria-controls="panel-color" data-tab="color">Colors</button>
+      <button role="tab" id="tab-video" aria-selected="false" aria-controls="panel-video" data-tab="video">Video</button>
+    </nav>
+    <div class="top-actions">
+      <a class="btn ghost web-only" id="get-apk" href="#" title="Download the Android app (phones and tablets)">
+        <span aria-hidden="true">⬇</span><span class="lbl">Android app</span></a>
+      <a class="btn ghost web-only" id="get-desktop" href="#" title="Download the desktop app (Windows, Mac, Linux)">
+        <span aria-hidden="true">💻</span><span class="lbl">Desktop app</span></a>
+      <button class="btn ghost not-android" id="open-ai" type="button" title="AI Assistant (desktop app)"><span aria-hidden="true">🤖</span><span class="lbl">AI</span></button>
+      <button class="btn ghost app-only" id="check-updates" type="button" title="Check for a newer release on GitHub">
+        <span aria-hidden="true">⟳</span><span class="lbl">Check for updates</span></button>
+      <a class="btn donate" id="donate" href="https://www.patreon.com/cw/ThePotentialDropout" target="_blank" rel="noopener noreferrer"
+         title="Support The Potential Dropout on Patreon"><span aria-hidden="true">♥</span><span class="lbl">Donate</span></a>
+      <button class="btn ghost" id="open-storage" type="button" title="Where Save puts your projects"><span aria-hidden="true">🗂</span><span class="lbl">Storage</span></button>
+      <button class="btn ghost" id="open-legal" type="button" title="Terms, privacy, accessibility and license">
+        <span aria-hidden="true">§</span><span class="lbl">Legal</span></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= ANIMATION ================= -->
+    <section class="mode" id="panel-anim" role="tabpanel" aria-labelledby="tab-anim">
+      <div class="filebar">
+        <button class="btn" data-a="new">New</button>
+        <button class="btn" data-a="open">Open</button>
+        <button class="btn" data-a="save" title="Save to your Creative Director folder (Ctrl+S)">💾 Save</button>
+        <button class="btn" data-a="saveas">Save as</button>
+        <button class="btn" data-a="import">Import project</button>
+        <button class="btn" data-a="importframes">Import images as frames</button>
+        <button class="btn" data-a="exportproj">Export project</button>
+        <span class="sep"></span>
+        <button class="btn" data-send="anim">↗ Send to…</button>
+        <button class="btn primary" data-a="export">Export video / GIF / frames</button>
+        <span class="proj-name" id="anim-name" aria-live="polite"></span>
+      </div>
+
+      <div class="workspace">
+        <div class="toolrail" role="toolbar" aria-label="Drawing tools">
+          <button class="tool" data-tool="brush" aria-pressed="true" title="Draw with the chosen brush (B)"><span aria-hidden="true">🖌</span><span class="tl">Brush</span></button>
+          <button class="tool" data-tool="eraser" title="Eraser (E)"><span aria-hidden="true">⌫</span><span class="tl">Eraser</span></button>
+          <button class="tool" data-tool="fill" title="Fill an area (F)"><span aria-hidden="true">🪣</span><span class="tl">Fill</span></button>
+          <button class="tool" data-tool="lassofill" title="Draw a shape and fill it (G)"><span aria-hidden="true">✍</span><span class="tl">Lasso fill</span></button>
+          <button class="tool" data-tool="select" title="Rectangle select: move, copy, cut, paste (S)"><span aria-hidden="true">⬚</span><span class="tl">Select</span></button>
+          <button class="tool" data-tool="lasso" title="Lasso select: freehand selection (A)"><span aria-hidden="true">➰</span><span class="tl">Lasso</span></button>
+          <button class="tool" data-tool="line" title="Line (L, hold Shift to snap)"><span aria-hidden="true">╱</span><span class="tl">Line</span></button>
+          <button class="tool" data-tool="rect" title="Rectangle (R)"><span aria-hidden="true">▭</span><span class="tl">Box</span></button>
+          <button class="tool" data-tool="ellipse" title="Ellipse (O)"><span aria-hidden="true">◯</span><span class="tl">Circle</span></button>
+          <button class="tool" data-tool="picker" title="Pick a colour from the canvas (I)"><span aria-hidden="true">💧</span><span class="tl">Pick</span></button>
+          <button class="tool" data-tool="hand" title="Pan (H or hold Space)"><span aria-hidden="true">✋</span><span class="tl">Pan</span></button>
+          <button class="tool sheet-toggle" data-a="props" title="Brushes, colours, layers, background"><span aria-hidden="true">⚙</span><span class="tl">More</span></button>
+        </div>
+
+        <div class="stage" id="anim-stage" aria-label="Drawing canvas">
+          <div class="canvas-wrap" id="anim-wrap">
+            <canvas id="anim-view" aria-label="Current frame. Draw with a pen, finger or mouse."></canvas>
+          </div>
+          <div class="quickbar" aria-label="Quick controls">
+            <button class="btn sm" data-a="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+            <button class="btn sm" data-a="redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+            <select id="q-brush" aria-label="Brush type" title="Brush type"></select>
+            <input type="color" id="q-color" aria-label="Colour" title="Colour" />
+            <span class="qsw" id="q-swatches" aria-label="Palette colours"></span>
+            <label class="qsize" title="Brush size"><span aria-hidden="true">●</span><input type="range" id="q-size" min="1" max="120" value="6" aria-label="Brush size" /><span id="q-size-v">6</span></label>
+            <span class="qlayer" title="Layer you're drawing on">🗂 <span id="q-layer"></span></span>
+          </div>
+          <div class="selbar" id="selbar" hidden aria-label="Selection actions">
+            <button class="btn sm" data-a="selcopy">Copy</button>
+            <button class="btn sm" data-a="selcut">Cut</button>
+            <button class="btn sm" data-a="selpaste">Paste</button>
+            <button class="btn sm" data-a="selfill">Fill</button>
+            <button class="btn sm" data-a="selfliph" aria-label="Flip horizontally">⇋ Flip</button>
+            <button class="btn sm" data-a="selflipv" aria-label="Flip vertically">⇵ Flip</button>
+            <button class="btn sm" data-a="seldelete">Delete</button>
+            <button class="btn sm primary" data-a="seldone">Done</button>
+          </div>
+          <div class="zoombar">
+            <button class="btn sm" data-a="zoomout" aria-label="Zoom out">−</button>
+            <button class="btn sm" data-a="zoomfit" id="anim-zoom" aria-label="Fit to screen">100%</button>
+            <button class="btn sm" data-a="zoomin" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+
+        <aside class="props" id="anim-props" aria-label="Brushes, colours, layers and background">
+          <button class="sheet-close btn sm" data-a="props" aria-label="Close settings">✕</button>
+          <h3>Brush</h3>
+          <label class="row col">Type <select id="a-brush"></select></label>
+          <label class="row col">Size <span class="val" id="a-size-v">6</span><input type="range" id="a-size" min="1" max="120" value="6" /></label>
+          <label class="row col">Opacity <span class="val" id="a-opacity-v">100%</span><input type="range" id="a-opacity" min="5" max="100" value="100" /></label>
+          <label class="row col">Stabilizer (smooth lines) <span class="val" id="a-smooth-v">40%</span><input type="range" id="a-smooth" min="0" max="90" value="40" /></label>
+          <details open><summary>Pressure, speed &amp; tilt</summary>
+            <label class="row"><input type="checkbox" id="a-dyn-psize" checked /> Pressure changes size</label>
+            <label class="row"><input type="checkbox" id="a-dyn-popa" checked /> Pressure changes opacity</label>
+            <label class="row col">Speed <select id="a-dyn-speed"><option value="thin">Faster = thinner (like ink)</option><option value="bold">Faster = bolder</option><option value="off">No speed effect</option></select></label>
+            <label class="row"><input type="checkbox" id="a-dyn-sim" checked /> Simulate pressure for finger and mouse</label>
+            <label class="row"><input type="checkbox" id="a-dyn-taper" checked /> Tapered stroke starts</label>
+            <label class="row"><input type="checkbox" id="a-dyn-tilt" checked /> Stylus tilt shades (pencil, charcoal)</label>
+            <label class="row"><input type="checkbox" id="a-penonly" /> Pen only (palm rejection: fingers pan and zoom)</label>
+          </details>
+          <label class="row col">Eraser <select id="a-eraser"><option value="hard">Hard eraser</option><option value="soft">Soft eraser</option></select></label>
+
+          <h3>Colours</h3>
+          <label class="row">Colour <input type="color" id="a-color" value="#1b1b1f" /></label>
+          <label class="row col">Palette <select id="a-palette"></select></label>
+          <div class="swatches" id="a-swatches" aria-label="Palette colours"></div>
+          <p class="hint">Make palettes from any image in the <strong>Colors</strong> tab.</p>
+
+          <h3>Fill</h3>
+          <label class="row col">Fill type <select id="a-fill-mode"><option value="solid">Solid colour</option><option value="linear">Gradient (top to bottom)</option><option value="radial">Radial gradient</option></select></label>
+          <label class="row">Gradient end colour <input type="color" id="a-fill2" value="#ffffff" /></label>
+          <label class="row col">Detect borders from <select id="a-fill-sample"><option value="all">All visible layers (line art on another layer)</option><option value="layer">This layer only</option></select></label>
+          <label class="row col">Close gaps in lines <span class="val" id="a-gap-v">2 px</span><input type="range" id="a-gap" min="0" max="8" value="2" /></label>
+          <label class="row col">Colour tolerance <span class="val" id="a-tol-v">32</span><input type="range" id="a-tol" min="0" max="128" value="32" /></label>
+          <label class="row"><input type="checkbox" id="a-fill-behind" /> Fill behind line art</label>
+
+          <h3>Layers</h3>
+          <div class="layers" id="a-layers" role="listbox" aria-label="Layers (top first)"></div>
+          <div class="btn-row">
+            <button class="btn sm" data-a="layeradd">+ Layer</button>
+            <button class="btn sm" data-a="layerup" aria-label="Move layer up">▲</button>
+            <button class="btn sm" data-a="layerdown" aria-label="Move layer down">▼</button>
+            <button class="btn sm" data-a="layerdel">Delete</button>
+          </div>
+          <label class="row col">Layer opacity <span class="val" id="a-lop-v">100%</span><input type="range" id="a-lop" min="0" max="100" value="100" /></label>
+
+          <h3>Onion skin</h3>
+          <label class="row col">Frames before <span class="val" id="a-onion-b-v">1</span><input type="range" id="a-onion-b" min="0" max="5" value="1" /></label>
+          <label class="row col">Frames after <span class="val" id="a-onion-a-v">0</span><input type="range" id="a-onion-a" min="0" max="5" value="0" /></label>
+          <label class="row"><input type="checkbox" id="a-onion-tint" checked /> Tint (red = before, blue = after)</label>
+
+          <h3>Background</h3>
+          <label class="row col">Type <select id="a-bg-type"><option value="color">Solid colour</option><option value="gradient">Gradient</option><option value="image">Picture</option><option value="none">Transparent</option></select></label>
+          <label class="row" data-bg="color gradient image">Colour <input type="color" id="a-bg" value="#ffffff" /></label>
+          <label class="row" data-bg="gradient">Second colour <input type="color" id="a-bg2" value="#a0c4ff" /></label>
+          <label class="row col" data-bg="gradient">Style <select id="a-bg-kind"><option value="linear">Linear</option><option value="radial">Radial</option></select></label>
+          <label class="row col" data-bg="gradient">Angle <span class="val" id="a-bg-angle-v">135°</span><input type="range" id="a-bg-angle" min="0" max="360" value="135" /></label>
+          <button class="btn" data-bg="image" data-a="bgimage">Choose background picture</button>
+          <label class="row col" data-bg="image">Fit <select id="a-bg-fit"><option value="cover">Fill (crop)</option><option value="contain">Fit (show all)</option><option value="stretch">Stretch</option></select></label>
+          <label class="row" data-bg="color gradient image"><input type="checkbox" id="a-bg-pixel" /> Pixel-art background</label>
+          <label class="row"><input type="checkbox" id="a-transparent" /> Transparent background on export</label>
+
+          <h3>Look &amp; canvas</h3>
+          <label class="row col">Pixel-art look (preview + export) <select id="a-pixel-look"></select></label>
+          <label class="row col">Speed (fps) <span class="val" id="a-fps-v">12</span><input type="range" id="a-fps" min="1" max="60" value="12" /></label>
+          <label class="row"><input type="checkbox" id="a-loop" checked /> Loop playback</label>
+          <label class="row"><input type="checkbox" id="a-grid" /> Show guide grid (thirds + safe area)</label>
+          <label class="row col">Danger-zone guide (socials) <select id="a-guide"></select></label>
+          <p class="hint" id="a-canvas-info"></p>
+          <button class="btn" data-a="resize">Canvas size &amp; aspect ratio…</button>
+          <button class="btn" data-a="importimg">Place image on this layer</button>
+          <button class="btn" data-a="fliph">Flip frame horizontally</button>
+          <button class="btn" data-a="reverse">Reverse frame order</button>
+          <button class="btn" data-a="clearframe">Clear this layer</button>
+          <p class="hint">Shortcuts: B brush · P pencil · E eraser · F fill · G lasso fill · S select · A lasso · I pick · H pan · ←/→ frames · Enter play · N new frame · U onion · Ctrl+D duplicate · Ctrl+C/X/V copy, cut, paste · Ctrl+A select all · [ ] size · Ctrl+Z/Y undo, redo.</p>
+        </aside>
+      </div>
+
+      <div class="timeline" aria-label="Timeline">
+        <div class="tl-controls">
+          <button class="btn sm" data-a="first" title="First frame (Home)" aria-label="First frame">⏮</button>
+          <button class="btn sm" data-a="prev" title="Previous frame (←)" aria-label="Previous frame">◀</button>
+          <button class="btn sm primary play" data-a="play" id="a-play" title="Play / pause (Enter)" aria-label="Play">▶</button>
+          <button class="btn sm" data-a="next" title="Next frame (→)" aria-label="Next frame">▶</button>
+          <select id="a-fps-q" class="fpsq" aria-label="Frames per second" title="Frames per second"></select>
+          <span class="sep"></span>
+          <button class="btn sm" data-a="addframe" title="New blank frame after this one (N)">+ New</button>
+          <button class="btn sm" data-a="dupframe" title="Duplicate frame (Ctrl+D)">⧉ Duplicate</button>
+          <button class="btn sm" data-a="copyframe" title="Copy frame (Ctrl+C)">Copy</button>
+          <button class="btn sm" data-a="pasteframe" title="Paste copied frame after this one (Ctrl+V)">Paste</button>
+          <button class="btn sm" data-a="delframe" title="Delete frame (Delete)">🗑 Delete</button>
+          <span class="sep"></span>
+          <button class="btn sm onion-btn" data-a="onion" id="a-onion" aria-pressed="true" title="Onion skin: show the previous frame faintly (U)">🧅 Onion</button>
+          <label class="onion-op" title="Onion skin opacity"><input type="range" id="a-onion-op" min="5" max="90" value="30" aria-label="Onion skin opacity" /><span id="a-onion-op-v">30%</span></label>
+          <span class="hold">Hold <button class="btn sm" data-a="holddown" aria-label="Show frame for fewer beats">−</button>
+            <span id="a-hold" aria-live="polite">1</span>
+            <button class="btn sm" data-a="holdup" aria-label="Show frame for more beats">+</button></span>
+          <span class="frame-count" id="a-frame-count" aria-live="polite"></span>
+        </div>
+        <div class="frames" id="a-frames" role="listbox" aria-label="Frames. Drag (or long-press on touch) to reorder."></div>
+      </div>
+    </section>
+
+    <!-- ================= FONTS ================= -->
+    <section class="mode" id="panel-font" role="tabpanel" aria-labelledby="tab-font" hidden>
+      <div class="filebar">
+        <button class="btn" data-f="new">New font</button>
+        <button class="btn" data-f="open">Open</button>
+        <button class="btn" data-f="save">Save</button>
+        <button class="btn" data-f="saveas">Save as</button>
+        <button class="btn" data-f="importfont">Start from font file</button>
+        <button class="btn" data-f="exportproj">Export project</button>
+        <span class="sep"></span>
+        <button class="btn" data-send="font">↗ Send to…</button>
+        <button class="btn primary" data-f="export">Export font package</button>
+        <span class="proj-name" id="font-name-label" aria-live="polite"></span>
+      </div>
+
+      <div class="font-workspace">
+        <div class="glyph-list" aria-label="Characters">
+          <label class="sr-only" for="f-group">Show characters</label>
+          <select id="f-group" class="group-select">
+            <option value="all">All characters</option>
+            <option value="upper">Uppercase</option><option value="lower">Lowercase</option><option value="num">Numbers</option>
+            <option value="punct">Punctuation</option><option value="dash">Dashes &amp; quotes</option><option value="sym">Symbols &amp; currency</option>
+            <option value="marks">Accent marks</option><option value="accented">Accented letters</option><option value="greek">Greek</option>
+            <option value="math">Math</option><option value="custom">Your added characters</option>
+          </select>
+          <div class="addchar"><input id="f-addchar" type="text" maxlength="9" placeholder="Add any: ∰ or U+2230" aria-label="Add any character" />
+            <button class="btn sm" data-f="addchar">Add</button></div>
+          <div class="glyph-grid" id="f-grid" role="listbox" aria-label="Characters in this font"></div>
+        </div>
+
+        <div class="font-center">
+          <div class="toolrail horizontal" role="toolbar" aria-label="Glyph tools">
+            <button class="tool" data-ftool="select" aria-pressed="true" title="Move points and handles (V)"><span aria-hidden="true">➤</span><span class="tl">Edit points</span></button>
+            <button class="tool" data-ftool="draw" title="Draw a closed outline by hand"><span aria-hidden="true">✎</span><span class="tl">Draw outline</span></button>
+            <button class="tool" data-ftool="stroke" title="Paint a stroke that becomes an outline"><span aria-hidden="true">🖌</span><span class="tl">Brush stroke</span></button>
+            <button class="tool" data-ftool="delete" title="Tap a shape to delete it"><span aria-hidden="true">✂</span><span class="tl">Delete shape</span></button>
+            <button class="tool" data-ftool="hand" title="Pan"><span aria-hidden="true">✋</span><span class="tl">Pan</span></button>
+            <span class="rail-sep"></span>
+            <button class="tool" data-f="undo" title="Undo (Ctrl+Z)"><span aria-hidden="true">↶</span><span class="tl">Undo</span></button>
+            <button class="tool" data-f="redo" title="Redo (Ctrl+Y)"><span aria-hidden="true">↷</span><span class="tl">Redo</span></button>
+            <button class="tool sheet-toggle" data-f="props" title="Font style settings"><span aria-hidden="true">⚙</span><span class="tl">Style</span></button>
+          </div>
+          <div class="glyph-stage" id="f-stage">
+            <canvas id="f-canvas" aria-label="Glyph editor"></canvas>
+            <div class="glyph-badge" id="f-current" aria-live="polite"></div>
+            <div class="zoombar">
+              <button class="btn sm" data-f="zoomout" aria-label="Zoom out">−</button>
+              <button class="btn sm" data-f="zoomfit" aria-label="Fit glyph">Fit</button>
+              <button class="btn sm" data-f="zoomin" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+          <div class="glyph-opts">
+            <label class="row"><input type="checkbox" id="f-cut" /> Cut a hole (draw / stroke)</label>
+            <label class="row"><input type="checkbox" id="f-smoothdraw" checked /> Smooth curves</label>
+            <label class="row">Stroke width <input type="range" id="f-strokew" min="10" max="250" value="90" /></label>
+            <label class="row">Advance width <input type="number" id="f-adv" min="0" max="3000" step="10" /></label>
+            <button class="btn sm" data-f="delpoint">Delete point</button>
+            <button class="btn sm" data-f="cleanglyph">Clear glyph</button>
+            <button class="btn sm" data-f="revertglyph">Revert glyph to preset</button>
+            <button class="btn sm" data-f="buildaccents">Build accented letters</button>
+          </div>
+          <div class="preview">
+            <label for="f-preview-text" class="sr-only">Preview text</label>
+            <input id="f-preview-text" type="text" value="The quick brown fox jumps over the lazy dog 0123456789" />
+            <label class="row">Size <input type="range" id="f-preview-size" min="16" max="160" value="48" /></label>
+            <div id="f-preview" class="preview-out" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <aside class="props" id="font-props" aria-label="Font style settings">
+          <button class="sheet-close btn sm" data-f="props" aria-label="Close style settings">✕</button>
+          <h3>Start from a preset</h3>
+          <div class="presets" id="f-presets"></div>
+          <p class="hint">Presets are open-source fonts (SIL Open Font License 1.1). Fonts you make from them stay under that license and need a new name.</p>
+
+          <h3>Whole-font style</h3>
+          <p class="hint">These changes apply to every character. They don't change your edits until you press "Apply to all glyphs".</p>
+          <label class="row col">Stretch width <span class="val" id="t-sx-v"></span><input type="range" id="t-sx" min="40" max="220" value="100" /></label>
+          <label class="row col">Stretch height <span class="val" id="t-sy-v"></span><input type="range" id="t-sy" min="40" max="200" value="100" /></label>
+          <label class="row col">Weight (thinner / bolder) <span class="val" id="t-weight-v"></span><input type="range" id="t-weight" min="-40" max="70" value="0" /></label>
+          <label class="row col">Slant / italic <span class="val" id="t-slant-v"></span><input type="range" id="t-slant" min="-30" max="30" value="0" /></label>
+          <label class="row col">Bend (arch) <span class="val" id="t-bend-v"></span><input type="range" id="t-bend" min="-200" max="200" value="0" /></label>
+          <label class="row col">Wave <span class="val" id="t-wave-v"></span><input type="range" id="t-wave" min="0" max="80" value="0" /></label>
+          <label class="row col">Taper (top narrower / wider) <span class="val" id="t-taper-v"></span><input type="range" id="t-taper" min="-60" max="60" value="0" /></label>
+          <label class="row col">Letter spacing <span class="val" id="t-track-v"></span><input type="range" id="t-track" min="-100" max="300" value="0" /></label>
+          <label class="row col">Randomize (each letter slightly different) <span class="val" id="t-rand-v"></span><input type="range" id="t-rand" min="0" max="100" value="0" /></label>
+          <button class="btn" data-f="shuffle">🎲 Shuffle random variation</button>
+          <p class="hint">Randomize gives every character its own small wobble, tilt and size change, so you get an original font. Shuffle until you like it, then press "Apply to all glyphs".</p>
+          <div class="btn-row">
+            <button class="btn" data-f="resetstyle">Reset style</button>
+            <button class="btn" data-f="bake">Apply to all glyphs</button>
+          </div>
+
+          <h3>Font details</h3>
+          <label class="row col">Family name <input type="text" id="f-family" maxlength="40" /></label>
+          <label class="row col">Designer <input type="text" id="f-designer" maxlength="80" placeholder="Your name or studio" /></label>
+          <label class="row col">License for your font
+            <select id="f-license">
+              <option value="OFL-1.1">SIL Open Font License 1.1</option>
+              <option value="ARR">All rights reserved (only for fonts drawn from scratch)</option>
+            </select></label>
+          <p class="hint" id="f-license-hint"></p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================= PIXEL ART ================= -->
+    <section class="mode tool-page" id="panel-pixel" role="tabpanel" aria-labelledby="tab-pixel" hidden>
+      <div class="tp-side">
+        <h2>Pixel Art</h2>
+        <p class="hint">Turn any picture into pixel art. Add one image or a whole batch.</p>
+        <div class="dropzone" id="px-drop">Drop images here<br><button class="btn" data-px="add">Choose image</button></div>
+        <div class="px-list" id="px-list"></div>
+        <p class="hint" id="px-count"></p>
+        <button class="btn sm" data-px="clear">Clear all</button>
+        <h3>Style presets</h3>
+        <div class="preset-grid" id="px-presets"></div>
+        <h3>Settings</h3>
+        <label class="row col">Pixel density (longest side) <span class="val" id="px-density-v"></span><input type="range" id="px-density" min="16" max="320" value="64" /></label>
+        <label class="row col">Palette <select id="px-palette"></select></label>
+        <label class="row col">Limit colours <select id="px-colors"><option value="0">Full colour (no limit)</option><option value="256">256</option><option value="128">128</option><option value="64">64</option><option value="32">32</option><option value="16">16</option><option value="8">8</option><option value="4">4</option><option value="2">2</option></select></label>
+        <label class="row col">Dithering <select id="px-dither"><option value="none">None (clean)</option><option value="fs">Floyd–Steinberg (smooth)</option><option value="bayer">Ordered / Bayer (retro)</option></select></label>
+        <label class="row"><input type="checkbox" id="px-outline" /> Outline sprite <input type="color" id="px-outline-c" value="#14121a" aria-label="Outline colour" /></label>
+        <label class="row"><input type="checkbox" id="px-trim" /> Trim transparent edges</label>
+        <label class="row"><input type="checkbox" id="px-bgfill" /> Flatten transparency onto white</label>
+        <label class="row col">Export scale <span class="val" id="px-scale-v"></span><input type="range" id="px-scale" min="1" max="24" value="10" /></label>
+      </div>
+      <div class="tp-main">
+        <div class="compare">
+          <figure><figcaption>Original</figcaption><canvas id="px-orig" width="1" height="1"></canvas></figure>
+          <figure><figcaption>Pixel art</figcaption><canvas id="px-out" class="pixelated" width="1" height="1"></canvas></figure>
+        </div>
+        <p class="hint" id="px-info" aria-live="polite"></p>
+        <div class="btn-wrap">
+          <button class="btn primary" data-px="png">⬇ PNG (scaled)</button>
+          <button class="btn" data-px="png1">⬇ PNG 1×</button>
+          <button class="btn" data-px="jpg">⬇ JPEG</button>
+          <button class="btn" data-px="json">⬇ JSON (palette + pixels)</button>
+          <button class="btn" data-px="indexed">⬇ Indexed PNG</button>
+          <button class="btn" data-px="palette">⬇ Palette JSON</button>
+          <button class="btn" data-px="batch">⬇ All images (ZIP)</button>
+          <button class="btn" data-px="toanim">➜ Use in animation</button>
+          <button class="btn" data-send="pixel">↗ Send to…</button>
+        </div>
+        <p class="hint">Tip: to pixelate a whole animation, choose a pixel-art style in the animation's Export dialog (or "Pixel-art look" in its settings). All frames share one palette, so colours don't flicker.</p>
+      </div>
+    </section>
+
+    <!-- ================= COLORS ================= -->
+    <section class="mode tool-page" id="panel-color" role="tabpanel" aria-labelledby="tab-color" hidden>
+      <div class="tp-side">
+        <h2>Colors</h2>
+        <p class="hint">Pull a mood palette from any image (or paste one with Ctrl+V), tweak it, and use it for your lines and fills.</p>
+        <div class="dropzone" id="pl-drop">Drop an image here<br><button class="btn" data-pl="add">Choose image</button> <button class="btn" data-pl="empty">Start empty</button></div>
+        <canvas id="pl-img" class="pl-img" width="1" height="1" aria-label="Source image"></canvas>
+        <div class="grid2">
+          <label class="field">Mode <select id="pl-mode"><option value="dominant">Dominant</option><option value="vibrant">Vibrant</option><option value="muted">Muted</option></select></label>
+          <label class="field">Colours <select id="pl-n"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>8</option><option>10</option><option>12</option></select></label>
+        </div>
+        <div class="btn-wrap">
+          <button class="btn" data-pl="reextract">Re-extract</button>
+          <button class="btn" data-pl="shuffle">🎲 Shuffle unlocked</button>
+          <button class="btn" data-pl="unlock">Unlock all</button>
+        </div>
+        <h3>Vibe shift</h3>
+        <div class="btn-wrap" id="pl-vibes"></div>
+        <div class="addchar"><input id="pl-prompt" type="text" placeholder="Try: warmer, muted, luxury, lighter" aria-label="Describe a palette tweak" /><button class="btn sm" data-pl="prompt">Apply</button></div>
+        <h3>Saved palettes</h3>
+        <div id="pl-saved"></div>
+      </div>
+      <div class="tp-main">
+        <div class="swatch-row" id="pl-swatches"></div>
+        <div class="btn-wrap">
+          <label class="row">Edit selected <input type="color" id="pl-edit" /></label>
+          <button class="btn sm" data-pl="addcolor">+ Colour</button>
+          <button class="btn sm" data-pl="removecolor">− Colour</button>
+        </div>
+        <div class="btn-wrap">
+          <button class="btn primary" data-pl="use">🎨 Use in animation</button>
+          <button class="btn" data-send="color">↗ Send to…</button>
+          <button class="btn" data-pl="save">💾 Save palette</button>
+          <button class="btn" data-pl="copy">Copy HEX</button>
+          <button class="btn" data-pl="md">Copy for AI</button>
+          <button class="btn" data-pl="json">⬇ JSON</button>
+          <button class="btn" data-pl="css">⬇ CSS tokens</button>
+          <button class="btn" data-pl="tailwind">⬇ Tailwind</button>
+          <button class="btn" data-pl="gpl">⬇ GPL (GIMP, Krita, Aseprite)</button>
+          <button class="btn" data-pl="svg">⬇ SVG strip</button>
+          <button class="btn" data-pl="png">⬇ PNG card</button>
+        </div>
+        <div id="pl-details" class="pl-details"></div>
+      </div>
+    </section>
+
+    <!-- ================= VIDEO ================= -->
+    <section class="mode" id="panel-video" role="tabpanel" aria-labelledby="tab-video" hidden>
+      <div class="filebar">
+        <button class="btn" data-ve="add">+ Clips</button>
+        <button class="btn" data-ve="addbroll">+ B-roll / overlay</button>
+        <button class="btn" data-ve="addanim">+ My animation</button>
+        <button class="btn" data-ve="addtext">+ Title</button>
+        <button class="btn" data-ve="music">🎵 Music</button>
+        <label class="row">Format <select id="ve-format"></select></label>
+        <label class="row">Guide <select id="ve-guide"></select></label>
+        <span class="sep"></span>
+        <button class="btn" data-send="video">↗ Send to…</button>
+        <button class="btn primary" data-ve="export">Export</button>
+      </div>
+      <div class="ve-work">
+        <div class="ve-stage">
+          <canvas id="ve-canvas" aria-label="Video preview. Drag titles and overlays to move them."></canvas>
+          <p class="hint ve-note" id="ve-format-note"></p>
+        </div>
+        <aside class="ve-side">
+          <details open id="ve-item" hidden><summary id="vi-title">Item</summary>
+            <div id="vi-media">
+              <div class="grid2">
+                <label class="field">Start at (s) <input type="number" id="vi-in" step="0.1" min="0" /></label>
+                <label class="field">End at (s) <input type="number" id="vi-out" step="0.1" min="0" /></label>
+              </div>
+              <label class="row col">Fit <select id="vi-fit"><option value="cover">Fill (crop)</option><option value="contain">Fit (show all)</option><option value="stretch">Stretch</option></select></label>
+              <div id="vi-audio"><label class="row col">Volume <input type="range" id="vi-vol" min="0" max="150" value="100" /></label>
+                <label class="row"><input type="checkbox" id="vi-mute" /> Mute</label></div>
+            </div>
+            <div id="vi-speedbox">
+              <h4>Speed</h4>
+              <label class="row col">Speed <span class="val" id="vi-speed-v">1.00×</span><input type="range" id="vi-speed" min="0.25" max="4" step="0.05" value="1" /></label>
+              <label class="row col">Speed curve <select id="vi-curve"></select></label>
+              <canvas id="vi-curve-ed" width="280" height="90" class="curve-ed" aria-label="Speed curve. Drag points to change speed over time; double-click a point to remove it."></canvas>
+              <label class="row"><input type="checkbox" id="vi-pitch" checked /> Keep original voice pitch</label>
+              <p class="hint">Untick to let speed-ups raise the pitch and slow-downs lower it.</p>
+            </div>
+            <div id="vi-transbox">
+              <h4>Transition into this clip</h4>
+              <div class="grid2"><label class="field">Type <select id="vi-trans-type"></select></label>
+                <label class="field">Length (s) <input type="number" id="vi-trans-dur" min="0.1" max="3" step="0.1" /></label></div>
+            </div>
+            <div id="vi-ovbox">
+              <h4>B-roll / overlay</h4>
+              <div class="grid2"><label class="field">Starts at (s) <input type="number" id="vi-start" step="0.1" min="0" /></label>
+                <label class="field">Blend <select id="vi-blend"><option value="source-over">Normal</option><option value="screen">Screen (light leaks, fire)</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option><option value="lighter">Add</option><option value="soft-light">Soft light</option><option value="difference">Difference</option></select></label></div>
+              <div class="btn-wrap"><button class="btn sm" data-ve="fullbroll">Full-screen B-roll</button><button class="btn sm" data-ve="pip-tl">PiP ↖</button><button class="btn sm" data-ve="pip-tr">PiP ↗</button><button class="btn sm" data-ve="pip-bl">PiP ↙</button><button class="btn sm" data-ve="pip-br">PiP ↘</button><button class="btn sm" data-ve="startnow">Start at playhead</button></div>
+            </div>
+            <div id="vi-textbox">
+              <textarea id="vt-text" rows="2" aria-label="Text"></textarea>
+              <label class="row col">Font <select id="vt-font"></select></label>
+              <div class="grid2"><label class="field">Size <input type="number" id="vt-size" min="8" max="600" /></label>
+                <label class="field">Align <select id="vt-align"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select></label></div>
+              <div class="row">Colour <input type="color" id="vt-color" /> Outline <input type="color" id="vt-stroke" /> <input type="number" id="vt-strokew" min="0" max="60" aria-label="Outline width" style="width:70px" /></div>
+              <div class="qsw" id="vt-swatches" aria-label="Palette colours for text"></div>
+              <label class="row"><input type="checkbox" id="vt-shadow" /> Shadow</label>
+              <label class="row"><input type="checkbox" id="vt-box" /> Background box <input type="color" id="vt-boxc" /></label>
+              <div class="grid2"><label class="field">Appears at (s) <input type="number" id="vt-start" step="0.1" min="0" /></label>
+                <label class="field">Disappears at (s) <input type="number" id="vt-end" step="0.1" min="0" /></label></div>
+              <label class="row col">Entrance <select id="vt-anim"></select></label>
+              <button class="btn sm" data-ve="startnow">Start at playhead</button>
+            </div>
+            <h4>Position, scale &amp; keyframes</h4>
+            <label class="row col">X <input type="range" id="vk-x" min="-100" max="100" value="0" /></label>
+            <label class="row col">Y <input type="range" id="vk-y" min="-100" max="100" value="0" /></label>
+            <label class="row col">Scale <input type="range" id="vk-s" min="5" max="400" value="100" /></label>
+            <label class="row col">Rotation <input type="range" id="vk-r" min="-180" max="180" value="0" /></label>
+            <label class="row col">Opacity <input type="range" id="vk-o" min="0" max="100" value="100" /></label>
+            <p class="hint" id="vk-count"></p>
+            <div class="btn-wrap"><button class="btn sm" data-ve="keyprev" aria-label="Previous keyframe">◀◆</button><button class="btn sm primary" data-ve="keyadd">◆ Add keyframe</button><button class="btn sm" data-ve="keynext" aria-label="Next keyframe">◆▶</button><button class="btn sm" data-ve="keydel">Delete keyframe</button><button class="btn sm" data-ve="keyclear">Clear all</button></div>
+            <div class="btn-wrap"><span class="hint">Motion presets:</span><button class="btn sm" data-ve="kb-in">Slow zoom in</button><button class="btn sm" data-ve="kb-out">Slow zoom out</button><button class="btn sm" data-ve="kb-pan">Pan</button><button class="btn sm" data-ve="kb-pop">Pop in</button></div>
+            <div class="btn-wrap"><button class="btn sm" data-ve="left">◀ Move</button><button class="btn sm" data-ve="right">Move ▶</button><button class="btn sm" data-ve="split">✂ Split at playhead</button><button class="btn sm" data-ve="dupitem">Duplicate</button><button class="btn sm" data-ve="delitem">Delete</button></div>
+          </details>
+
+          <details open><summary>Look, LUTs &amp; effects</summary>
+            <label class="row col">Apply to <select id="lk-target"><option value="video">Whole video</option><option value="item">Selected clip / overlay only</option></select></label>
+            <label class="row col">Look <select id="lk-preset"></select></label>
+            <p class="hint" id="lk-desc"></p>
+            <label class="row col">Intensity <span class="val" id="lk-amount-v"></span><input type="range" id="lk-amount" min="0" max="100" value="100" /></label>
+            <h4>Adjust</h4><div id="lk-adjust"></div>
+            <h4>Effects</h4><div id="lk-effects"></div>
+            <div class="row">Duotone colours <input type="color" id="lk-duoA" /> <input type="color" id="lk-duoB" /></div>
+            <div class="btn-wrap"><button class="btn sm" data-ve="looksave">💾 Save as my look</button><button class="btn sm" data-ve="lookcube">Import .cube LUT</button><button class="btn sm" data-ve="lookimport">Import look</button><button class="btn sm" data-ve="lookexport">Export look</button><button class="btn sm" data-ve="lookreset">Reset</button></div>
+            <p class="hint">Cinematic looks are original colour grades inspired by well-known film styles. They aren't official or endorsed by any filmmaker or studio. "My looks" are saved in your Creative Director folder.</p>
+          </details>
+
+          <details><summary>Captions (speech to text)</summary>
+            <p class="hint">Captions are made on your device. Download a caption package once (it then works offline); remove it anytime to free space.</p>
+            <label class="row col">Caption package <select id="cap-model"></select></label>
+            <p class="hint" id="cap-status"></p>
+            <progress id="cap-progress" max="100" value="0" hidden></progress>
+            <div class="btn-wrap"><button class="btn sm" data-ve="capdownload">⬇ Download package</button><button class="btn sm" data-ve="capremove">Remove package</button></div>
+            <label class="row col">Spoken language <select id="cap-lang"></select></label>
+            <button class="btn primary" data-ve="capgen">🎙 Generate captions</button>
+            <h4>Style</h4>
+            <label class="row col">Caption style <select id="cap-style"></select></label>
+            <label class="row col">Font <select id="cap-font"></select></label>
+            <button class="btn sm" data-ve="loadfont">Load a font file…</button>
+            <label class="row col">Size <input type="range" id="cap-size" min="40" max="220" value="100" /></label>
+            <label class="row col">Height on screen <input type="range" id="cap-pos" min="5" max="95" value="80" /></label>
+            <div class="row">Text <input type="color" id="cap-color" /> Highlight <input type="color" id="cap-hl" /></div>
+            <label class="row"><input type="checkbox" id="cap-upper" /> UPPERCASE</label>
+            <label class="row"><input type="checkbox" id="cap-show" checked /> Show captions (burned into exports)</label>
+            <h4>Edit captions</h4>
+            <div class="cap-list" id="cap-list"><p class="hint">No captions yet.</p></div>
+            <div class="btn-wrap"><button class="btn sm" data-ve="capsrt">⬇ .srt</button><button class="btn sm" data-ve="capvtt">⬇ .vtt</button><button class="btn sm" data-ve="captxt">⬇ Transcript</button><button class="btn sm" data-ve="capimport">Import .srt/.vtt</button><button class="btn sm" data-ve="capclear">Clear</button></div>
+          </details>
+
+          <details><summary>Music</summary>
+            <label class="row col">Volume <input type="range" id="ve-music-vol" min="0" max="150" value="80" /></label>
+            <button class="btn sm" data-ve="nomusic">Remove music</button>
+          </details>
+        </aside>
+      </div>
+      <div class="timeline ve-timeline">
+        <div class="tl-controls">
+          <button class="btn sm" data-ve="start" aria-label="Go to start">⏮</button>
+          <button class="btn sm primary play" data-ve="play" id="ve-play" aria-label="Play or pause">▶</button>
+          <input type="range" id="ve-seek" min="0" max="1000" value="0" aria-label="Playhead" class="ve-seek" />
+          <span class="frame-count" id="ve-time">0:00.0 / 0:00.0</span>
+        </div>
+        <div class="ve-track"><span class="ve-label">Main</span><div class="ve-row" id="ve-clips"></div></div>
+        <div class="ve-track"><span class="ve-label">B-roll</span><div class="ve-row ve-abs" id="ve-ovs"></div></div>
+        <div class="ve-track"><span class="ve-label">Titles</span><div class="ve-row ve-abs" id="ve-texts"></div></div>
+        <div class="ve-track"><span class="ve-label">Captions</span><div class="ve-row ve-abs" id="ve-captrack"></div></div>
+        <div class="ve-track"><span class="ve-label">Music</span><div class="ve-row" id="ve-musictrack"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="dlg" aria-labelledby="dlg-title"><div class="dlg-body" id="dlg-body"></div></dialog>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

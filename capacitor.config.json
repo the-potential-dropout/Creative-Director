@@ -1,0 +1,6 @@
+{
+  "appId": "com.thepotentialdropout.creativedirector",
+  "appName": "Creative Director",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false }
+}

@@ -1,0 +1,101 @@
+<p align="center"><img src="public/icon-512.png" width="96" alt=""></p>
+
+# Creative Director
+
+**by The Potential Dropout**
+
+Draw frame-by-frame animations, design your own fonts, turn pictures into pixel art, pull colour palettes from images, and edit videos with titles in your own fonts. All in one free app, in your browser or on your Android phone or tablet.
+
+**▶ Open the web app:** https://the-potential-dropout.github.io/Creative-Director/
+**⬇ Android app (phones and tablets):** [CreativeDirector.apk](https://github.com/the-potential-dropout/Creative-Director/releases/latest/download/CreativeDirector.apk)
+**⬇ Desktop app:** [Windows](https://github.com/the-potential-dropout/Creative-Director/releases/latest/download/CreativeDirector-Windows-Setup.exe) · [Mac (Apple silicon)](https://github.com/the-potential-dropout/Creative-Director/releases/latest/download/CreativeDirector-Mac-arm64.dmg) · [Mac (Intel)](https://github.com/the-potential-dropout/Creative-Director/releases/latest/download/CreativeDirector-Mac-x64.dmg) · [Linux](https://github.com/the-potential-dropout/Creative-Director/releases/latest/download/CreativeDirector-Linux.AppImage) · [all releases](https://github.com/the-potential-dropout/Creative-Director/releases)
+**♥ Support the project:** [Donate on Patreon](https://www.patreon.com/cw/ThePotentialDropout)
+
+Free for personal and other **noncommercial** use. Commercial use needs a license: thepotentialdropout@gmail.com.
+
+---
+
+## What's inside
+
+### ✏️ Animate
+- Real-feel brushes: ink pen, pencil (grain and tilt shading), paint brush, marker, calligraphy nib, airbrush, charcoal and highlighter
+- Pen pressure → size and opacity, faster strokes thinner or bolder, simulated pressure for fingers and mouse, tapered starts, stabilizer, "pen only" palm rejection
+- Hard and soft erasers, shapes, colour picker
+- Fill with border detection (from this layer or all layers), gap closing for sketchy lines, solid or gradient fills, fill behind line art, and lasso fill
+- Rectangle and lasso select: move, copy, cut, paste, flip and delete
+- Layers with visibility and opacity; onion skin with adjustable opacity, frames before and after, tinted or natural colour
+- Frame carousel with drag-to-reorder, duplicate, copy and paste frames, hold (exposure) per frame, FPS presets, undo and redo
+- Backgrounds: solid colour, linear or radial gradient, your own picture, transparent, or pixelated
+- Any size or aspect ratio (16:9, 9:16, 1:1, 4:5, 4:3, 21:9, 4K, custom), resizable later
+- **Export:** MP4/WebM video (quality and size options), GIF, frames as PNG, JPG, WebP or **vectorized SVG**, animated SVG, website embed code (HTML + JS player), CSS sprite animation, sprite sheet, and an optional **pixel-art style for the whole video** with one shared palette
+
+### 🔤 Fonts
+- Start from open-source presets (Roboto, Merriweather, Bebas Neue, Pacifico, Lobster, Fira Mono) or a blank font
+- Stretch, bend, wave, taper, slant, bolden or thin every letter at once, and **randomize** each letter slightly for an original look
+- Edit points and handles, draw outlines by hand, or paint strokes that become outlines
+- Letters, numbers, punctuation, dashes and quotes, symbols and currency, accent marks, accented letters (auto-built), **Greek**, **math symbols**, and any other character you add
+- Export a ready-to-share package: `.otf` (desktop and video editors), `.woff` (websites), CSS, specimen page, a README for editors and AI tools, and the license
+
+### 👾 Pixel Art
+Single images or batches, presets (RPG sprite, Game Boy, PICO-8 style, NES style, 1-bit, UI icon, and more), colour limits, retro palettes, Floyd–Steinberg or ordered dithering, outlines and trimming. Export PNG (1× and scaled), JPEG, JSON (palette + pixels for games), indexed PNG and palette JSON.
+
+### 🎨 Colors
+Extract mood palettes from any image (dominant, vibrant or muted), lock and shuffle colours, apply vibe shifts (cozy, luxury, cyberpunk, minimal, playful, retro, pastel, noir, or your own words), see harmonies and WCAG contrast. Export JSON, CSS tokens, Tailwind, GPL (GIMP, Krita, Aseprite), an SVG strip, a PNG card, or copy a block for AI tools.
+
+### 🎬 Video
+- Main track plus a **B-roll / overlay** track (full-screen B-roll, picture-in-picture, blend modes), titles, captions and music
+- Trim, split, duplicate and reorder; **22 transitions** (crossfades, fades to black/white, slides, pushes, wipes, zooms, iris, blur, spin, glitch)
+- **Keyframes** for position, scale, rotation and opacity with easing, plus motion presets (slow zoom, pan, pop in)
+- **Speed** from 0.25× to 4× and **speed curves** (ramps, montage, hero slow-mo, bullet time, or draw your own), with a toggle to keep the original voice pitch or let it rise and fall
+- **Colour looks (LUTs)**: 40+ built-in grades, including cinematic vibes (mob epic, neon noir action, rom-com glow, surreal dread, neon nostalgia, indie muted, teal & orange, bleach bypass and more) and everyday fixes; import your own `.cube` LUTs; save, export and import your own looks
+- **Effects**: film grain, halation glow, vignette, chromatic aberration, VHS, CRT scanlines, cinema bars, light leaks, camera shake, sharpen, posterize, duotone, pixelate
+- **Captions made on your device** (open-source Whisper): download or remove a Fast, Balanced or Best package; 12 caption styles (classic, cinema, bold social, one word at a time, karaoke, highlighter, pop-up, neon, minimal, lower third, typewriter, bouncy) in any font, including yours; edit, import and export `.srt`, `.vtt` and transcripts
+- **Formats and guides** for YouTube, Shorts, TikTok, Reels, Stories, feeds, X, LinkedIn, Pinterest and more, with **danger-zone overlays**
+- **Export** one video, a still (72/150/300 DPI), or a **bundle for several socials at once** (each with its recommended size, frame rate and bitrate, a cover image and a specs README)
+
+### 🤖 AI Assistant (desktop app)
+Connects to AI on your computer: **Ollama** or **LM Studio** (local models), or the **Claude Code**, **Codex** and **Gemini** command-line tools you've installed. It can suggest titles and hooks, fix or translate captions, make palettes from a mood, pick a cinematic look for a scene, or draft a script.
+
+### ↗ Everything connects
+Every tool has **Send to…**: animation to video, a frame to pixel art or a palette, a palette to your brushes, pixel art or video titles, your font to video titles or animation text, and a video frame back into the animation to trace over.
+
+## Saving your work
+
+- **Save** stores projects in the folder you choose under **🗂 Storage**.
+  - **Website (Chrome or Edge on a computer):** create the default folder once by pasting this into Command Prompt, then press **Choose folder** in the app and pick it:
+    ```
+    mkdir "%USERPROFILE%\Documents\Creative Director\Animations" "%USERPROFILE%\Documents\Creative Director\Fonts" "%USERPROFILE%\Documents\Creative Director\Palettes" 2>nul & explorer "%USERPROFILE%\Documents\Creative Director"
+    ```
+    (The Storage panel also has PowerShell and Mac/Linux versions.) Other browsers keep projects in browser storage; use **Export project** for a file copy.
+  - **Android:** choose any folder, including one on a **microSD card**. The app remembers it.
+- **Exports** (videos, GIFs, images, fonts) always go to your **Downloads** folder.
+
+## Installing the desktop app
+
+Download the installer for your computer from the links above. The installers aren't code-signed yet: on Windows choose **More info → Run anyway**; on a Mac, right-click the app and choose **Open** the first time. The desktop app saves projects in `Documents/Creative Director` automatically and puts exports in `Downloads/Creative Director`.
+
+## Installing the Android app
+
+1. Download `CreativeDirector.apk` on your phone or tablet (Android 8.0 or newer).
+2. Open it. If asked, allow your browser or Files app to install unknown apps.
+3. Use **Check for updates** in the app to get new versions. Updates keep your projects.
+
+## Build it yourself
+
+```
+npm install
+npm run dev          # local website
+npm run build        # production build in dist/
+npx cap sync android # copy the build into the Android project, then open android/ in Android Studio
+npm run desktop      # run the desktop app
+npm run desktop:dist # build desktop installers into release/
+```
+
+Every push to `main` builds the website (GitHub Pages), a signed APK and the Windows, Mac and Linux desktop apps (GitHub Releases) with GitHub Actions.
+
+## Legal
+
+- [LICENSE](LICENSE): PolyForm Noncommercial 1.0.0, © The Potential Dropout
+- [Terms of Use](TERMS.md) · [Privacy](PRIVACY.md) · [Disclaimers](DISCLAIMER.md) · [Accessibility](ACCESSIBILITY.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+Bundled fonts are under the SIL Open Font License 1.1; libraries are under the MIT and Apache 2.0 licenses. They keep their own licenses. Fonts and artwork you create are yours (fonts made from an OFL preset stay under the OFL).
