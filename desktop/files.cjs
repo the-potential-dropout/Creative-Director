@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // What the page may open by path: media, pictures, fonts, 3D models, subtitles and this app's own files. Nothing else.
-const OPENABLE = /\.(mp4|m4v|mov|qt|webm|mkv|avi|wmv|asf|flv|f4v|mpe?g|mpe|m2v|ts|mts|m2ts|vob|og[gvma]|3gpp?|3g2|mxf|divx|xvid|rm|rmvb|dv|y4m|hevc|h26[45]|av1|ivf|nut|amv|gif|mp3|wav|m4a|aac|flac|opus|wma|aiff?|amr|ac3|eac3|dts|caf|mka|ape|au|mp2|pcm|png|jpe?g|webp|avif|bmp|svg|ico|ttf|otf|woff2?|ste?p|ige?s|brep|stl|obj|mtl|gltf|glb|bin|fbx|3mf|ply|dae|3ds|amf|wrl|vrml|vtk|vtp|usdz|kmz|pcd|xyz|srt|vtt|cube|cdvideo|cdanim|cdfont|cdmath|cdbrand|cdlook|tex|txt|json)$/i;
+const OPENABLE = /\.(mp4|m4v|mov|qt|webm|mkv|avi|wmv|asf|flv|f4v|mpe?g|mpe|m2v|ts|mts|m2ts|vob|og[gvma]|3gpp?|3g2|mxf|divx|xvid|rm|rmvb|dv|y4m|hevc|h26[45]|av1|ivf|nut|amv|gif|mp3|wav|m4a|aac|flac|opus|wma|aiff?|amr|ac3|eac3|dts|caf|mka|ape|au|mp2|pcm|png|jpe?g|webp|avif|bmp|svg|ico|ttf|otf|woff2?|ste?p|ige?s|brep|stl|obj|mtl|gltf|glb|bin|fbx|3mf|ply|dae|3ds|amf|wrl|vrml|vtk|vtp|usdz|kmz|pcd|xyz|srt|vtt|cube|cdvideo|cdanim|cdfont|cdmath|cdbrand|cdlook|cdhud|tex|txt|json)$/i;
 const KINDS = { video: '.cdvideo' };
 
 /** Hands files on disk to the page as ordinary File objects. They are read in place, so size doesn't matter. */

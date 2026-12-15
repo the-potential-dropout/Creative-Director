@@ -6,6 +6,7 @@ import { exportFile, pickFile, pickFiles, listProjects, saveProject, loadProject
 import { envelopeOf, speechCurve, curveAt, fadeGain, waveformUrl } from './audio.js';
 import { newCut, applyCut, newFocus, applyFocus } from './cutout.js';
 import { drawScript } from './mathscript.js';
+import { drawHud } from './hud.js';
 import { openMedia, isVideo, isAudio, isImage, VIDEO_ACCEPT, AUDIO_ACCEPT } from './importer.js';
 import { sanitizeSvg, svgToCanvas, svgPrompt, SVG_IDEAS } from './svg.js';
 import { makeZip, canvasToBlob, blobToBytes } from './files.js';
@@ -217,8 +218,8 @@ function syncPanel() {
   $('#ve-item').hidden = !it;
   if (it) {
     const show = (id, on) => ($(id).hidden = !on), aud = type === 'aud', media = type === 'clip' || type === 'ov' || aud;
-    show('#vi-media', media); show('#vi-speedbox', media && it.kind !== 'image' && it.kind !== 'math'); show('#vi-transbox', type === 'clip' && V.sel.i > 0);
-    show('#vi-ovbox', type === 'ov'); show('#vi-textbox', type === 'text'); show('#vi-audio', media && sounding(it)); show('#vi-motion', !aud); $('#vi-fit').closest('label').hidden = aud; show('#vi-trim', !it.full && it.kind !== 'math');
+    show('#vi-media', media); show('#vi-speedbox', media && it.kind !== 'image' && !it.math && !it.hud); show('#vi-transbox', type === 'clip' && V.sel.i > 0);
+    show('#vi-ovbox', type === 'ov'); show('#vi-textbox', type === 'text'); show('#vi-audio', media && sounding(it)); show('#vi-motion', !aud); $('#vi-fit').closest('label').hidden = aud; show('#vi-trim', !it.full && !it.math && !it.hud);
     $('#vi-title').textContent = type === 'text' ? 'Text' : (aud ? 'Sound: ' : type === 'ov' ? 'B-roll / overlay: ' : 'Clip: ') + (it.name || '');
     if (media) {
       $('#vi-in').max = $('#vi-out').max = it.dur.toFixed(2); $('#vi-in').value = it.in.toFixed(2); $('#vi-out').value = it.out.toFixed(2);
@@ -326,7 +327,7 @@ function wave(c) { // waveform picture, redrawn only when the cut or speed chang
 }
 function renderTracks() {
   const T = span(), isSel = (type, i) => V.sel?.type === type && V.sel.i === i, pos = (start, l) => `left:${(start / T) * 100}%;width:${Math.max(0.4, (l / T) * 100)}%`, grip = '<b class="grip l"></b><b class="grip r"></b>';
-  const icon = (c) => (c.credit ? '🎞' : { video: '🎬', image: '🖼', anim: '✏️', math: '∑', audio: '🎙' }[c.kind]), tags = (c) => `${c.speed !== 1 || c.curveId !== 'constant' ? ' ⏩' : ''}${!isNeutral(c.grade) ? ' 🎨' : ''}${c.cut.mode !== 'none' ? ' ✂' : ''}${c.focus.mode !== 'off' ? ' 🎯' : ''}`;
+  const icon = (c) => (c.credit ? '🎞' : { video: '🎬', image: '🖼', anim: '✏️', math: '∑', hud: '📹', audio: '🎙' }[c.kind]), tags = (c) => `${c.speed !== 1 || c.curveId !== 'constant' ? ' ⏩' : ''}${!isNeutral(c.grade) ? ' 🎨' : ''}${c.cut.mode !== 'none' ? ' ✂' : ''}${c.focus.mode !== 'off' ? ' 🎯' : ''}`;
   const btn = (c, i, type, cls, label, start, l) => `<button class="${cls}" data-ve="${type}" data-i="${i}" data-wid="${c.id}" aria-pressed="${isSel(type, i)}" style="${sounding(c) ? wave(c) : ''}${pos(start, l)}" title="${esc(c.name || c.text || '')}">${grip}<span>${label}</span>${keyMarks(c, l)}</button>`;
   let at = 0; $('#ve-clips').innerHTML = V.clips.map((c, i) => { const l = len(c), h = btn(c, i, 'clip', `ve-clip ${c.kind}${c.placeholder ? ' ph' : ''}`, `${icon(c)} ${esc(c.name)} <small>${l.toFixed(1)}s${tags(c)}</small>`, at, l) + (i ? `<button class="ve-trans" data-ve="trans" data-i="${i}" style="left:${(at / T) * 100}%" title="Transition: ${esc(TRANSITIONS[c.trans.type])}" aria-label="Transition into clip ${i + 1}: ${esc(TRANSITIONS[c.trans.type])}">${c.trans.type === 'cut' ? '│' : '⇄'}</button>` : ''); at += l; return h; }).join('') || '<span class="hint">Add videos, pictures or your animation.</span>';
   $('#ve-ovs').innerHTML = V.overlays.map((o, i) => btn(o, i, 'ov', `ve-ov ${o.kind}`, `${icon(o)} ${esc(o.name)}${tags(o)}`, o.start, len(o))).join('') || '<span class="hint">Overlays: B-roll, drawings, maths, 3D, picture-in-picture.</span>';
@@ -361,7 +362,7 @@ function setupTimelineDrag() {
     const dt = secs(e) - d.t0, it = d.it;
     if (d.edge && !it.full) {
       if (it.kind === 'text') { if (d.edge === 'l') it.start = clamp(snap(d.start + dt, it), 0, it.end - 0.2); else it.end = Math.max(it.start + 0.2, snap(d.end + dt, it)); }
-      else { const k = (d.out - d.in) / d.len; it._map = null; if (d.edge === 'r') { const t = d.type === 'clip' ? dt : snap(d.start + d.len + dt, it) - d.start - d.len; it.out = clamp(d.out + t * k, it.in + 0.05, it.dur); } else { const t = d.type === 'clip' ? dt : snap(d.start + dt, it) - d.start; if (it.kind === 'image' || it.kind === 'math' || it.loop) { if (d.type !== 'clip') it.start = clamp(d.start + t, 0, d.start + d.len - 0.1); it.out = Math.max(0.1, d.out - t); } else { it.in = clamp(d.in + t * k, 0, it.out - 0.05); if (d.type !== 'clip') it.start = Math.max(0, d.start + (it.in - d.in) / k); } } }
+      else { const k = (d.out - d.in) / d.len; it._map = null; if (d.edge === 'r') { const t = d.type === 'clip' ? dt : snap(d.start + d.len + dt, it) - d.start - d.len; it.out = clamp(d.out + t * k, it.in + 0.05, it.dur); } else { const t = d.type === 'clip' ? dt : snap(d.start + dt, it) - d.start; if (it.kind === 'image' || it.math || it.hud || it.loop) { if (d.type !== 'clip') it.start = clamp(d.start + t, 0, d.start + d.len - 0.1); it.out = Math.max(0.1, d.out - t); } else { it.in = clamp(d.in + t * k, 0, it.out - 0.05); if (d.type !== 'clip') it.start = Math.max(0, d.start + (it.in - d.in) / k); } } }
       d.b.style.width = ((it.kind === 'text' ? it.end - it.start : len(it)) / span()) * 100 + '%'; if (d.type !== 'clip') d.b.style.left = (it.start / span()) * 100 + '%';
     } else if (d.type === 'clip') { // reorder
       d.b.style.transform = `translateX(${e.clientX - d.x}px)`; const t = secs(e); let to = V.clips.length - 1, acc = 0; for (let i = 0; i < V.clips.length; i++) { const l = len(V.clips[i]); if (t < acc + l / 2 + (i >= d.i ? l / 2 : 0)) { to = i; break; } acc += l; } d.to = to;
@@ -398,7 +399,11 @@ function mathFrame(it, local) {
   if (!it._c) return null; const c = (it._mc ||= document.createElement('canvas')); if (c.width !== V.w || c.height !== V.h) { c.width = V.w; c.height = V.h; }
   const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); drawScript(x, c.width, c.height, { c: it._c, style: it.math.style, times: it.math.times }, Math.min(local, it.out - 0.001)); return c;
 }
-const srcOf = (it, local) => (it.kind === 'math' ? mathFrame(it, local) : V.offline && it.kind === 'video' ? it._frame : it.kind === 'anim' ? animFrameAt(it, mediaAt(it, local)) : it.el);
+function hudFrame(it, local) {
+  const c = (it._mc ||= document.createElement('canvas')); if (c.width !== V.w || c.height !== V.h) { c.width = V.w; c.height = V.h; }
+  const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); it._boxes = drawHud(x, c.width, c.height, it.hud, Math.max(0, local), len(it)); return c;
+}
+const srcOf = (it, local) => (it.hud ? hudFrame(it, local) : it.kind === 'math' ? mathFrame(it, local) : V.offline && it.kind === 'video' ? it._frame : it.kind === 'anim' ? animFrameAt(it, mediaAt(it, local)) : it.el);
 function drawTransition(prev, cur, curLocal, p) {
   const W = V.w, H = V.h, type = cur.trans.type, prevSrc = prev.endFrame || null, prevLocal = len(prev);
   const P = (ex) => drawMedia(cx, prev, prevSrc, prevLocal, ex), C = (ex) => drawMedia(cx, cur, srcOf(cur, curLocal), curLocal, ex);
@@ -493,7 +498,7 @@ function draw(seek = false) {
     if (i === lastPic && !isNeutral(V.grade)) { const g = applyGrade(cv, V.grade, V.w, V.h, V.t); if (g !== cv) { cx.globalCompositeOperation = 'copy'; cx.drawImage(g, 0, 0); cx.globalCompositeOperation = 'source-over'; } }
   });
   if (V.showCaps && V.cues.length) drawCaption(cx, V.w, V.h, V.cues, V.t, capSettings());
-  if (V.offline) return; if (!V.recording && V.guide !== 'off') drawSafeZone(cx, V.w, V.h, V.guide, Math.max(2, V.w / 600));
+  if (V.offline) return; if (!V.recording && V.guide !== 'off') drawSafeZone(cx, V.w, V.h, V.guide, Math.max(2, V.w / 600)); if (!V.recording && !V.playing && VE.extra.guides) VE.extra.guides(cx);
   clock(); if (onFrame) onFrame();
 }
 function seekEl(el, t) { if (Math.abs(el.currentTime - t) > 0.04) { el.currentTime = t; el.onseeked = () => { el.onseeked = null; if (!V.playing) draw(); }; } }
@@ -550,7 +555,7 @@ function setupCanvasDrag() {
   let drag = null;
   const toC = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * (V.w / r.width), y: (e.clientY - r.top) * (V.h / r.height) }; };
   cv.addEventListener('pointerdown', (e) => {
-    const p = toC(e);
+    const p = toC(e), own = VE.extra.grab && VE.extra.grab(p); if (own) { pause(); drag = { kind: 'own', own }; try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ } return; }
     for (let i = V.texts.length - 1; i >= 0; i--) {
       const t = V.texts[i]; if (V.t < t.start || V.t > t.end) continue; const b = textBox(t);
       if (p.x >= b.left - 20 && p.x <= b.left + b.w + 20 && p.y >= b.top - 20 && p.y <= b.top + b.h + 20) { select({ type: 'text', i }); drag = { kind: 'text', t, dx: p.x - t.x * V.w, dy: p.y - t.y * V.h }; break; }
@@ -559,12 +564,12 @@ function setupCanvasDrag() {
     if (drag) try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   });
   cv.addEventListener('pointermove', (e) => {
-    if (!drag) return; const p = toC(e);
+    if (!drag) return; const p = toC(e); if (drag.kind === 'own') return drag.own.move(p);
     if (drag.kind === 'text') { drag.t.x = clamp((p.x - drag.dx) / V.w, 0, 1); drag.t.y = clamp((p.y - drag.dy) / V.h, 0, 1); }
     else { setTransformValue(drag.o, 'x', (drag.x0 + (p.x - drag.sx) / V.w) * 100); setTransformValue(drag.o, 'y', (drag.y0 + (p.y - drag.sy) / V.h) * 100); syncTransformSliders(); }
     draw(true);
   });
-  cv.addEventListener('pointerup', () => { if (drag) renderTracks(); drag = null; });
+  cv.addEventListener('pointerup', () => { if (drag?.kind === 'own') drag.own.up(); else if (drag) renderTracks(); drag = null; });
 }
 function select(sel) { pause(); V.sel = sel; if (sel && sel.type !== 'text') V.lookTarget = V.lookTarget === 'item' ? 'item' : V.lookTarget; renderTracks(); syncPanel(); draw(true); }
 
@@ -766,7 +771,7 @@ async function act(a, btn) {
     case 'dupitem': {
       if (!it) return; const list = listOf(V.sel.type);
       const copy = { ...it, id: newId(), gain: null, _map: null, _capEl: null, keys: it.keys.map((k) => ({ ...k })), ...copyParts(it), _mc: null };
-      if (sounding(it) && V.sel.type !== 'clip') copy.el = (await openMedia(it.file, it.kind)).el; if (it.math) copy.math = structuredClone(it.math);
+      if (sounding(it) && V.sel.type !== 'clip') copy.el = (await openMedia(it.file, it.kind)).el; if (it.math) copy.math = structuredClone(it.math); if (it.hud) copy.hud = structuredClone(it.hud);
       list.splice(V.sel.i + 1, 0, copy); renderTracks(); return;
     }
     case 'startnow': if (it && V.sel.type !== 'clip') { const d = V.sel.type === 'text' ? it.end - it.start : 0; it.start = V.t; if (V.sel.type === 'text') it.end = V.t + d; syncPanel(); renderTracks(); draw(true); } return;

@@ -13,6 +13,8 @@ import { newGrade, applyPreset } from './grade.js';
 import { openMedia, nativeConvert, loadMedia, VIDEO_ACCEPT, isVideo, isImage } from './importer.js';
 import { TEMPLATES, placeholderCanvas } from './templates.js';
 import { compile, plan, scriptLength, PLANS, ANIMS, TRANS, BOXES, newStyle } from './mathscript.js';
+import { initHud, hudGallery } from './hudui.js';
+import { cleanHud, hudReady } from './hud.js';
 import { styleControls, fillStyle, readStyle, needsCompile, cleanStyle } from './mathtab.js';
 
 const { V } = VE, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), opt = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(typeof l === 'string' ? l : l.label)}</option>`).join('');
@@ -24,7 +26,7 @@ export function initVideo2(h) {
   hooks = h; Object.assign(VE.extra, { panel, layers: layersPanel, act, fastExport, addAnimSound, music: musicPanel, paused: () => {} });
   const bar = $('#panel-video .filebar');
   bar.insertAdjacentHTML('afterbegin', `<button class="btn" data-ve="vnew">New</button><button class="btn" data-ve="vopen">Open</button><button class="btn" data-ve="vsave">💾 Save</button><button class="btn" data-ve="undo" id="ve-undo" aria-label="Undo" title="Undo (Ctrl+Z)">↶</button><button class="btn" data-ve="redo" id="ve-redo" aria-label="Redo" title="Redo (Ctrl+Y)">↷</button><button class="btn" data-ve="templates">Templates</button><span class="sep"></span>`);
-  bar.querySelector('[data-ve="vector"]').insertAdjacentHTML('afterend', '<button class="btn" data-ve="drawon">✏️ Draw on video</button><button class="btn" data-ve="mathadd">∑ Math</button><button class="btn" data-ve="credits">🎞 Credits</button><button class="btn" data-ve="brand">Brand kit</button>');
+  bar.querySelector('[data-ve="vector"]').insertAdjacentHTML('afterend', '<button class="btn" data-ve="drawon">✏️ Draw on video</button><button class="btn" data-ve="effects">📹 Effects</button><button class="btn" data-ve="mathadd">∑ Math</button><button class="btn" data-ve="credits">🎞 Credits</button><button class="btn" data-ve="brand">Brand kit</button>');
   bar.querySelector('[data-ve="music"]').insertAdjacentHTML('afterend', '<button class="btn" data-ve="voice" id="ve-voice">🎙 Voice-over</button><button class="btn" data-ve="film">⏺ Camera</button>');
   bar.insertAdjacentHTML('beforeend', '<span class="proj-name" id="ve-name"></span>');
   const side = $('#panel-video .ve-side');
@@ -52,7 +54,7 @@ export function initVideo2(h) {
       <label class="row col">Shape <select id="mf-crop">${opt({ none: 'Whole frame', '16:9': '16:9', '9:16': '9:16', '1:1': 'Square', '4:5': '4:5', '4:3': '4:3' })}</select></label>
       <div class="btn-wrap"><label class="row">Border <input type="color" id="mf-borderColor" /></label><label class="row">Background <input type="color" id="mf-bg" /></label><button class="btn sm" data-ve="framereset">Reset</button></div></details></details>`);
   $('#ve-music-vol').closest('details').querySelector('.btn').insertAdjacentHTML('beforebegin', '<label class="row col">Quieter while someone speaks <span class="val" id="mu-duck-v"></span><input type="range" id="mu-duck" min="0" max="100" value="70" /></label><div class="grid2"><label class="field">Fade in (s) <input type="number" id="mu-fi" min="0" max="20" step="0.5" /></label><label class="field">Fade out (s) <input type="number" id="mu-fo" min="0" max="20" step="0.5" /></label></div>');
-  bind(); sizer();
+  initHud({ touch }); bind(); sizer();
   VE.onChange = touch; $('#panel-video').addEventListener('input', touch); $('#panel-video').addEventListener('change', touch); VE.canvas().addEventListener('pointerup', touch);
   window.addEventListener('keydown', keys);
   window.addEventListener('paste', async (e) => {
@@ -103,8 +105,9 @@ function sizer() {
 // ================================================================ panels
 function panel(it, type) {
   if (!it) return; const show = (id, on) => ($(id).hidden = !on), pic = type === 'clip' || type === 'ov', snd = VE.sounding(it);
-  show('#vx-sound', snd); show('#vx-media', pic || type === 'aud'); show('#vx-looprow', it.kind === 'anim'); show('#vx-mathbox', it.kind === 'math'); show('#vx-focusbox', pic && it.kind !== 'math'); show('#vx-cutbox', pic && it.kind !== 'math');
-  const b = (a) => $(`#vx-media [data-ve="${a}"]`); b('toov').hidden = type !== 'clip'; b('tomain').hidden = type !== 'ov' || !!it.full; b('editdraw').hidden = !(it.kind === 'anim' && it.proj); b('replace').hidden = it.kind === 'anim' || it.kind === 'math'; b('proxy').hidden = !desktop || it.kind !== 'video' || !!it.proxyMid; $('#vx-sound [data-ve="silence"]').hidden = type === 'ov'; $('#vx-sound [data-ve="detach"]').hidden = it.kind !== 'video';
+  show('#vx-sound', snd); show('#vx-media', pic || type === 'aud'); show('#vx-looprow', it.kind === 'anim'); show('#vx-mathbox', it.kind === 'math'); show('#vx-focusbox', pic && !it.math && !it.hud); show('#vx-cutbox', pic && !it.math && !it.hud);
+  VE.extra.hudPanel(it);
+  const b = (a) => $(`#vx-media [data-ve="${a}"]`); b('toov').hidden = type !== 'clip'; b('tomain').hidden = type !== 'ov' || !!it.full; b('editdraw').hidden = !(it.kind === 'anim' && it.proj); b('replace').hidden = it.kind === 'anim' || !!it.math || !!it.hud; b('proxy').hidden = !desktop || it.kind !== 'video' || !!it.proxyMid; $('#vx-sound [data-ve="silence"]').hidden = type === 'ov'; $('#vx-sound [data-ve="detach"]').hidden = it.kind !== 'video';
   if (snd) { $('#vx-fi').value = it.fadeIn; $('#vx-fo').value = it.fadeOut; } if (it.kind === 'anim') $('#vx-loop').checked = !!it.loop;
   if (pic) {
     const f = it.focus, c = it.cut; $('#fx-mode').value = f.mode; for (const k of ['blur', 'dim', 'size', 'soft']) { $('#fx-' + k).value = f[k]; $(`#fx-${k}-v`).textContent = f[k]; $('#fx-' + k).closest('label').hidden = f.mode === 'off' || (k === 'size' && f.mode === 'person'); } $('#fx-hint').textContent = { point: 'Click the preview to place the focus.', tilt: 'Click the preview to move the sharp band.', auto: 'Follows the sharpest part of the picture as it moves.', person: 'Works like portrait mode on a phone.' }[f.mode] || 'Draw the eye to one thing by softening everything else.';
@@ -113,14 +116,14 @@ function panel(it, type) {
   if (it.math && document.activeElement !== $('#mx2-src')) { $('#vx-mathbox').open = true; $('#mx2-src').value = it.math.script; $('#mx2-style').innerHTML = styleControls(it.math.style, fontOptions()); fillStyle($('#mx2-style'), it.math.style); bitTable(it); }
 }
 function layersPanel() {
-  const icon = (o) => ({ video: '🎬', image: '🖼', anim: '✏️', math: '∑' }[o.kind] || '🖼'), sel = V.sel && V.sel.type === 'ov' ? 'ov:' + V.overlays[V.sel.i]?.id : V.sel?.type === 'text' ? 'tx:' + V.texts[V.sel.i]?.id : V.sel?.type === 'clip' ? 'main' : '';
+  const icon = (o) => ({ video: '🎬', image: '🖼', anim: '✏️', math: '∑', hud: '📹' }[o.kind] || '🖼'), sel = V.sel && V.sel.type === 'ov' ? 'ov:' + V.overlays[V.sel.i]?.id : V.sel?.type === 'text' ? 'tx:' + V.texts[V.sel.i]?.id : V.sel?.type === 'clip' ? 'main' : '';
   $('#ve-layers').innerHTML = [...layerOrder()].reverse().map((k) => { const o = k.startsWith('ov:') ? V.overlays.find((x) => 'ov:' + x.id === k) : V.texts.find((x) => 'tx:' + x.id === k), n = k === 'main' ? '🎞 Main video' : o.kind === 'text' ? 'T ' + o.text.slice(0, 24) : icon(o) + ' ' + o.name; return `<div class="layer" data-k="${k}" role="option" aria-selected="${k === sel}"><button class="eye" data-l="eye" aria-pressed="${!V.hide.includes(k)}" aria-label="Show or hide">👁</button><button class="lname" data-l="pick">${esc(n)}</button><button class="btn sm" data-l="up" aria-label="Move up">▲</button><button class="btn sm" data-l="down" aria-label="Move down">▼</button></div>`; }).join('');
 }
 function framePanel() { const f = V.frame; for (const k of ['x', 'y', 'r', 'round', 'border', 'crop', 'borderColor']) $('#mf-' + k).value = f[k]; $('#mf-s').value = f.s * 100; $('#mf-bg').value = V.bg; }
 function musicPanel() { const m = V.music; $('#mu-duck').value = m?.duck ?? 70; $('#mu-duck-v').textContent = (m?.duck ?? 70) + '%'; $('#mu-fi').value = m?.fadeIn ?? 0.5; $('#mu-fo').value = m?.fadeOut ?? 1.5; if (m) $('#ve-music-vol').value = Math.round(m.volume * 100); }
 
 // ================================================================ undo & redo
-const deep = (it) => ({ ...it, ...(it.grade ? VE.copyParts(it) : {}), keys: (it.keys || []).map((k) => ({ ...k })), trans: { ...it.trans }, ...(it.math ? { math: structuredClone(it.math) } : {}) });
+const deep = (it) => ({ ...it, ...(it.grade ? VE.copyParts(it) : {}), keys: (it.keys || []).map((k) => ({ ...k })), trans: { ...it.trans }, ...(it.math ? { math: structuredClone(it.math) } : {}), ...(it.hud ? { hud: structuredClone(it.hud), _mc: null } : {}) });
 const PLAIN = ['w', 'h', 'platform', 'guide', 'bg', 'showCaps'];
 function snapshot() { const s = { clips: V.clips.map(deep), overlays: V.overlays.map(deep), texts: V.texts.map(deep), audios: V.audios.map(deep), music: V.music && { ...V.music }, grade: { ...V.grade }, cues: structuredClone(V.cues), cap: { ...V.cap }, frame: { ...V.frame }, order: [...V.order], hide: [...V.hide] }; for (const k of PLAIN) s[k] = V[k]; return s; }
 const SKIP = new Set(['el', 'file', 'frames', 'endFrame', 'url', 'proj']);
@@ -143,14 +146,14 @@ const nameLabel = () => ($('#ve-name').textContent = V.name + (V.dirty ? ' •' 
 export const videoHasUnsaved = () => V.dirty && (V.clips.length || V.overlays.length || V.texts.length);
 const mids = new WeakMap(); // media already stored, so each file is only copied once
 async function mid(blob, name) { if (!blob) return null; if (!mids.has(blob)) mids.set(blob, putMedia(blob, name).catch((e) => { mids.delete(blob); throw e; })); return mids.get(blob); }
-const KEEP = ['kind', 'name', 'id', 'in', 'out', 'dur', 'volume', 'muted', 'fit', 'speed', 'curve', 'curveId', 'keepPitch', 'fadeIn', 'fadeOut', 'cut', 'focus', 'grade', 'trans', 'base', 'keys', 'start', 'end', 'blend', 'loop', 'full', 'proxyMid', 'placeholder', 'missing', 'credit', 'brand', 'text', 'font', 'size', 'color', 'stroke', 'strokeW', 'shadow', 'box', 'boxColor', 'align', 'x', 'y', 'anim', 'math', 'holds', 'fps'];
+const KEEP = ['kind', 'name', 'id', 'in', 'out', 'dur', 'volume', 'muted', 'fit', 'speed', 'curve', 'curveId', 'keepPitch', 'fadeIn', 'fadeOut', 'cut', 'focus', 'grade', 'trans', 'base', 'keys', 'start', 'end', 'blend', 'loop', 'full', 'proxyMid', 'placeholder', 'missing', 'credit', 'brand', 'text', 'font', 'size', 'color', 'stroke', 'strokeW', 'shadow', 'box', 'boxColor', 'align', 'x', 'y', 'anim', 'math', 'hud', 'holds', 'fps'];
 async function pack(it) {
   const o = {}; for (const k of KEEP) if (it[k] !== undefined) o[k] = it[k];
   if (it._mid) o.mid = it._mid; else if (it.kind === 'anim') { if (!it.frames._pack) { const l = []; for (const f of it.frames) l.push(await canvasToBlob(f)); it.frames._pack = new Blob(l); it.frames._sizes = l.map((b) => b.size); } o.frames = await mid(it.frames._pack, `${it.name}.bin`); o.sizes = it.frames._sizes; if (it.proj) o.proj = await mid(it.proj, it.name); }
   else if (it.file) o.mid = await mid(it.file, it.file.name); else if (it.kind === 'image' && it.el) { const c = it.el instanceof HTMLCanvasElement ? it.el : Object.assign(document.createElement('canvas'), { width: it.el.naturalWidth, height: it.el.naturalHeight }); if (c !== it.el) c.getContext('2d').drawImage(it.el, 0, 0); it.file = new File([await canvasToBlob(c)], it.name + '.png', { type: 'image/png' }); o.mid = await mid(it.file, it.file.name); } return o;
 }
 async function usedFonts() { // fonts you made or loaded travel with the project
-  const used = new Set([...V.texts.map((t) => t.font), V.cap.font, ...V.overlays.filter((o) => o.math).map((o) => o.math.style.textFont)]), out = []; if (used.has('CD-MyFont')) { const f = hooks.designedFont(); if (f) { const n = 'VF-' + crypto.randomUUID().slice(0, 8); out.push({ css: n, from: 'CD-MyFont', label: f.label, mid: await mid(new Blob([f.buffer]), f.label) }); } }
+  const used = new Set([...V.texts.map((t) => t.font), V.cap.font, ...V.overlays.filter((o) => o.math).map((o) => o.math.style.textFont), ...V.overlays.filter((o) => o.hud).flatMap((o) => [o.hud.font, ...o.hud.elements.map((e) => e.font)])]), out = []; if (used.has('CD-MyFont')) { const f = hooks.designedFont(); if (f) { const n = 'VF-' + crypto.randomUUID().slice(0, 8); out.push({ css: n, from: 'CD-MyFont', label: f.label, mid: await mid(new Blob([f.buffer]), f.label) }); } }
   for (const f of V.customFonts) if (used.has(f.css) && f.buf) out.push({ css: f.css, label: f.label, mid: await mid((f._blob ||= new Blob([f.buf])), f.label) }); return out;
 }
 export async function serializeVideo() {
@@ -160,6 +163,7 @@ export async function serializeVideo() {
 }
 async function unpack(o, lost) {
   const it = { ...VE.newItem(o.kind, String(o.name || 'Clip').slice(0, 120), {}), ...structuredClone(o) }; delete it.mid; it.cut = { ...newCut(), ...o.cut }; it.focus = { ...newFocus(), ...o.focus }; it.grade = { ...newGrade(), ...o.grade }; it._map = null;
+  if (o.kind === 'hud') { it.hud = cleanHud(o.hud); await hudReady(it.hud); return it; }
   if (o.kind === 'text') return it; if (o.kind === 'math') { it.math = { name: '', script: String(o.math?.script || ''), style: cleanStyle(o.math?.style), times: Array.isArray(o.math?.times) ? o.math.times : [] }; it._c = await compile(it.math.script, it.math.style); fixTimes(it); return it; }
   if (o.kind === 'anim') { it.frames = []; const b = await getMedia(o.frames); if (b) { let p = 0; for (const n of o.sizes || []) { const im = await createImageBitmap(b.slice(p, p + n, 'image/png')), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); it.frames.push(c); p += n; } it.frames._pack = b; it.frames._sizes = o.sizes; mids.set(b, Promise.resolve(o.frames)); } delete it.sizes; if (o.proj) { it.proj = await getMedia(o.proj); if (it.proj) mids.set(it.proj, Promise.resolve(o.proj)); } if (it.frames.length) return it; }
   else if (o.mid) { const f = await getMedia(o.mid); if (f) { mids.set(f, Promise.resolve(o.mid)); try { if (o.kind === 'image') { const m = await mediaFromFile(new File([f], f.name, { type: f.type || 'image/png' })); mids.set(m.file, Promise.resolve(o.mid)); Object.assign(it, { el: m.el, url: m.url, file: f }); } else { const shared = all2.get(o.mid); const m = shared && o.kind === 'video' && !o._own ? shared : await openMedia(f, o.kind === 'audio' ? 'audio' : 'video'); all2.set(o.mid, m); Object.assign(it, { el: m.el, url: m.url, file: f }); if (it.proxyMid) await useProxy(it, await getMedia(it.proxyMid)); } it.missing = false; return it; } catch (e) { console.warn(e); } } }
@@ -405,6 +409,7 @@ async function act(a, btn, it) {
     case 'undo': return step(undoS, redoS); case 'redo': return step(redoS, undoS);
     case 'vsave': return save(false); case 'vopen': return openDialog(); case 'vnew': if (videoHasUnsaved() && !(await confirmDlg('Start a new video?', 'Unsaved changes are lost.', 'Start new'))) return; return blank();
     case 'film': return openTakes();
+    case 'effects': return hudGallery();
     case 'templates': return templatesDialog(); case 'brand': return brandDialog(); case 'credits': return creditsDialog(); case 'voice': return voice(); case 'silence': return silenceDialog();
     case 'zoomin': return setZoom(V.zoom * 1.5); case 'zoomout': return setZoom(V.zoom / 1.5); case 'zoomfit': return setZoom(1); case 'tlsize': { const t = $('#ve-timeline'), b = $('#ve-tlsize'); if (t.classList.contains('mini')) { t.classList.remove('mini'); t.classList.add('big'); } else if (t.classList.contains('big')) t.classList.remove('big'); else t.classList.add('mini'); b.setAttribute('aria-expanded', !t.classList.contains('mini')); return; }
     case 'drawon': return drawOn(null); case 'editdraw': return it?.proj && drawOn(it);

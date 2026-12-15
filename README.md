@@ -60,6 +60,7 @@ Extract mood palettes from any image (dominant, vibrant or muted), lock and shuf
 - **Record in the app:** camera and microphone with a countdown and as many takes as you like, plus voice-overs while the video plays
 - **Draw on your video** frame by frame, with the footage showing behind; **layers** for everything, including the main video in a smaller, cropped or rounded frame
 - **Green screen and background removal**, and **focus**: automatic, on a person, on a spot, or tilt-shift, with adjustable levels and focus outlines
+- **Effect overlays:** 25 animated designs (camcorder with a running recording time, drone and racing-drone views, fighter jet, security camera, night vision, VHS, hero helmet, robot eyes, hacker terminal, game, scoreboard, news and more). Change every word, drag and resize each element on the video, add your own from 30+ elements, and save your designs
 - **Sound:** waveforms, fades, music that steps back while someone speaks, automatic **silence removal**
 - **Brand kits**, saved **start and end credits**, and 10 **templates**
 - A timeline you can zoom, resize, and drag and trim on
@@ -77,7 +78,7 @@ Extract mood palettes from any image (dominant, vibrant or muted), lock and shuf
 
 ### 🤖 AI (desktop app)
 - **✨ Do it for me:** describe the video, say where your files are, and an AI builds it with the app's own tools while you watch. Works with Claude Code, Codex, Gemini CLI, local models (Ollama, LM Studio), or your own Claude, OpenAI or Gemini API key
-- **🔌 Connect AI apps:** 37 tools over MCP (one click for Claude Code, the Claude desktop app, Codex and Gemini CLI), MCP over HTTP, a local web API and a command line. See [Control it with AI](#control-it-with-ai)
+- **🔌 Connect AI apps:** 39 tools over MCP (one click for Claude Code, the Claude desktop app, Codex and Gemini CLI), MCP over HTTP, a local web API and a command line. See [Control it with AI](#control-it-with-ai)
 - Quick help with titles, captions, translations, palettes, looks, scripts and vector graphics
 
 ### ✍ Phone or tablet as a drawing pad

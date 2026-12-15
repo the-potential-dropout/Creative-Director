@@ -24,7 +24,7 @@ function postLocal(url, body, signal) {
   });
 }
 /** Small models do better with fewer, shorter tools. */
-const CORE = ['get_state', 'list_options', 'list_files', 'look_at_media', 'new_project', 'import_media', 'update_item', 'move_clip', 'delete_item', 'remove_silences', 'add_title', 'add_math', 'add_3d_clip', 'set_music', 'set_look', 'add_font', 'preview', 'save_project', 'export_video'];
+const CORE = ['get_state', 'list_options', 'list_files', 'look_at_media', 'new_project', 'import_media', 'update_item', 'move_clip', 'delete_item', 'remove_silences', 'add_title', 'add_math', 'add_effect_overlay', 'add_3d_clip', 'set_music', 'set_look', 'add_font', 'preview', 'save_project', 'export_video'];
 const compact = (tools) => tools.filter((t) => CORE.includes(t.name)).map((t) => ({ ...t, description: t.description.split('. ')[0], inputSchema: { ...t.inputSchema, properties: Object.fromEntries(Object.entries(t.inputSchema.properties).filter(([k]) => !/^(focus_|speed_curve|loop|screen_|outline|fade_|keyframes|align|vertical|panel_|part_times|border_color|text_font|threshold|breathing)/.test(k)).map(([k, v]) => [k, { type: v.type, ...(v.enum && v.enum.length < 20 ? { enum: v.enum } : {}), ...(v.items ? { items: v.items } : {}), ...(v.description && v.description.length < 70 ? { description: v.description } : {}) }])) } }));
 async function post(url, headers, body, signal) {
   for (let tries = 0; ; tries++) {

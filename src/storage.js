@@ -12,8 +12,8 @@ export const isNative = Capacitor.isNativePlatform();
 export const desktop = typeof window !== 'undefined' && window.cdDesktop ? window.cdDesktop : null;
 export const APP_DIR = 'Creative Director';
 const FolderAccess = registerPlugin('FolderAccess');
-const SUB = { anim: 'Animations', font: 'Fonts', palette: 'Palettes', look: 'Looks', video: 'Videos', brand: 'Brand Kits', math: 'Math' };
-const EXT = { anim: '.cdanim', font: '.cdfont', palette: '.json', look: '.cdlook', video: '.cdvideo', brand: '.cdbrand', math: '.cdmath' };
+const SUB = { anim: 'Animations', font: 'Fonts', palette: 'Palettes', look: 'Looks', video: 'Videos', brand: 'Brand Kits', math: 'Math', hud: 'Overlays' };
+const EXT = { anim: '.cdanim', font: '.cdfont', palette: '.json', look: '.cdlook', video: '.cdvideo', brand: '.cdbrand', math: '.cdmath', hud: '.cdhud' };
 const CFG_KEY = 'cd-storage';
 
 export const canPickWebFolder = !isNative && typeof window !== 'undefined' && 'showDirectoryPicker' in window;

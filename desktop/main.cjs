@@ -17,7 +17,7 @@ const { create: createControl } = require('./control.cjs'), { create: createPad 
 if (process.env.CD_PROFILE) app.setPath('userData', process.env.CD_PROFILE); // a separate profile, used by the automatic tests
 
 const DIST = path.join(__dirname, '..', 'dist');
-const SUBS = ['Animations', 'Fonts', 'Palettes', 'Looks', 'Videos', 'Brand Kits', 'Math'];
+const SUBS = ['Animations', 'Fonts', 'Palettes', 'Looks', 'Videos', 'Brand Kits', 'Math', 'Overlays'];
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
 const writeSettings = (s) => { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2)); };
