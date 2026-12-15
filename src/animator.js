@@ -95,7 +95,7 @@ export function initAnimator() {
   $$('#panel-anim [data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
   $('#panel-anim').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) action(b.dataset.a); });
   setupTimeline(); setupLayersPanel(); setupPointer();
-  new ResizeObserver(() => { if (!A._fitted) fit(); else applyView(); }).observe(stage);
+  new ResizeObserver(() => { if (!A._fitted || !A._moved) fit(); else applyView(); }).observe(stage);
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', (e) => { if (e.code === 'Space') spaceDown = false; });
   setInterval(() => { if (A.dirty && A.saved && !A.playing) save(true); }, 30000);
@@ -380,7 +380,7 @@ function fit() {
   if (!r.width || !r.height) return;
   A.zoom = Math.min((r.width - 24) / A.w, (r.height - 70) / A.h);
   A.panX = (r.width - A.w * A.zoom) / 2; A.panY = 54 + (r.height - 60 - A.h * A.zoom) / 2;
-  A._fitted = true; applyView();
+  A._fitted = true; A._moved = false; applyView();
 }
 function applyView() {
   wrap.style.transform = `translate(${A.panX}px, ${A.panY}px) scale(${A.zoom})`;
@@ -391,7 +391,7 @@ function zoomAt(f, cx, cy) {
   if (cx == null) { cx = r.width / 2; cy = r.height / 2; }
   const nz = clamp(A.zoom * f, 0.05, 16);
   A.panX = cx - (cx - A.panX) * (nz / A.zoom); A.panY = cy - (cy - A.panY) * (nz / A.zoom);
-  A.zoom = nz; applyView();
+  A.zoom = nz; A._moved = true; applyView();
 }
 
 function drawLayers(ctx, f, w = A.w, h = A.h) {
@@ -749,7 +749,7 @@ function onMove(e) {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) { updatePinch(); return; }
   }
-  if (panDrag) { A.panX = panDrag.px + e.clientX - panDrag.x; A.panY = panDrag.py + e.clientY - panDrag.y; applyView(); return; }
+  if (panDrag) { A.panX = panDrag.px + e.clientX - panDrag.x; A.panY = panDrag.py + e.clientY - panDrag.y; A._moved = true; applyView(); return; }
   if (lasso && e.pointerId === lasso.id) { const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; for (const ev of evs.length ? evs : [e]) lasso.pts.push(toCanvas(ev)); render(); return; }
   if (selDrag && e.pointerId === selDrag.id) {
     const p = toCanvas(e);
@@ -988,7 +988,7 @@ function updatePinch() {
   const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
   const nz = clamp(pinch.z * d / pinch.d, 0.05, 16);
   A.panX = cx - (pinch.cx - pinch.px) * (nz / pinch.z); A.panY = cy - (pinch.cy - pinch.py) * (nz / pinch.z);
-  A.zoom = nz; applyView();
+  A.zoom = nz; A._moved = true; applyView();
 }
 
 // ---------------------------------------------------------------- playback

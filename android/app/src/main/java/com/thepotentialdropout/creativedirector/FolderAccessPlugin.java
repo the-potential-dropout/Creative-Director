@@ -35,7 +35,7 @@ import java.nio.charset.StandardCharsets;
 @CapacitorPlugin(name = "FolderAccess")
 public class FolderAccessPlugin extends Plugin {
 
-    private static final String[] SUBFOLDERS = { "Animations", "Fonts", "Palettes" };
+    private static final String[] SUBFOLDERS = { "Animations", "Fonts", "Palettes", "Looks", "Videos", "Brand Kits", "Math" };
 
     @PluginMethod
     public void pickFolder(PluginCall call) {

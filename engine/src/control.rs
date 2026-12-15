@@ -41,6 +41,7 @@ fn ask(method: &str, path: &str, body: Option<&Value>) -> Res<Value> {
             let mut c = std::process::Command::new(exe);
             c.args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             c.env_remove("ELECTRON_RUN_AS_NODE");
+            keep_pipes_private();
             c.spawn().map_err(|_| "Creative Director isn't open and could not be started.".to_string())?;
             let t0 = Instant::now();
             loop {
@@ -49,6 +50,19 @@ fn ask(method: &str, path: &str, body: Option<&Value>) -> Res<Value> {
             }
         }
         r => r,
+    }
+}
+/// Windows hands every inheritable handle to a new program. Without this, the app we open would hold on to our output pipe
+/// and whoever called us would wait for it until the app was closed.
+fn keep_pipes_private() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{AsRawHandle, RawHandle};
+        extern "system" { fn SetHandleInformation(h: RawHandle, mask: u32, flags: u32) -> i32; }
+        for h in [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
+            // SAFETY: these are this process's own standard handles; clearing the inherit flag (1) has no other effect.
+            unsafe { SetHandleInformation(h, 1, 0); }
+        }
     }
 }
 fn tools() -> Res<Value> {

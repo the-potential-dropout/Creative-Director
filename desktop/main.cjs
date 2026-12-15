@@ -42,6 +42,10 @@ function createWindow() {
   win.removeMenu();
   win.loadURL('app://local/index.html');
   win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) control.reload(); });
+  // Without this, a window with unsaved work would just refuse to close
+  win.webContents.on('will-prevent-unload', (e) => {
+    const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Keep working', 'Close without saving'], defaultId: 0, cancelId: 0, title: 'Creative Director', message: 'You have unsaved changes.', detail: 'Press Keep working to go back and save them.' }); if (r === 1) e.preventDefault();
+  });
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url) || url.startsWith('mailto:')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });

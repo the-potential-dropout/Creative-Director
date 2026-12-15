@@ -1,15 +1,16 @@
 // Second half of the video editor: projects and autosave, undo, fast export, voice-over, silence removal, layers,
 // draw-on-video, math overlays, green screen, focus, credits, brand kits and templates. Works through VE (videoeditor.js).
 import { $, toast, dialog, esc, promptDlg, confirmDlg, timeAgo } from './ui.js';
-import { exportFile, pickFile, pickFiles, listProjects, saveProject, loadProject, deleteProject, storageLocation, putMedia, getMedia, putDraft, getDraft, clearDraft, cleanMedia, desktop, isNative } from './storage.js';
+import { pathOf, exportFile, pickFile, pickFiles, listProjects, saveProject, loadProject, deleteProject, storageLocation, putMedia, getMedia, putDraft, getDraft, clearDraft, cleanMedia, desktop, isNative } from './storage.js';
 import { canvasToBlob } from './files.js';
 import { VE, setZoom, musicGain, mediaFromFile, setMusic, fontOptions, layerOrder } from './videoeditor.js';
 import { fastEncode, openFrames, progressBox } from './encode.js';
 import { mixdown, fadeGain, envelopeOf, autoThreshold, speechSegments } from './audio.js';
 import { newCut, loadPerson, newFocus, FOCUS, detectFocus } from './cutout.js';
 import { reframe, PLATFORMS } from './socials.js';
+import { openTakes } from './takes.js';
 import { newGrade, applyPreset } from './grade.js';
-import { openMedia, VIDEO_ACCEPT, isVideo, isImage } from './importer.js';
+import { openMedia, nativeConvert, loadMedia, VIDEO_ACCEPT, isVideo, isImage } from './importer.js';
 import { TEMPLATES, placeholderCanvas } from './templates.js';
 import { compile, plan, scriptLength, PLANS, ANIMS, TRANS, BOXES, newStyle } from './mathscript.js';
 import { styleControls, fillStyle, readStyle, needsCompile, cleanStyle } from './mathtab.js';
@@ -24,13 +25,13 @@ export function initVideo2(h) {
   const bar = $('#panel-video .filebar');
   bar.insertAdjacentHTML('afterbegin', `<button class="btn" data-ve="vnew">New</button><button class="btn" data-ve="vopen">Open</button><button class="btn" data-ve="vsave">💾 Save</button><button class="btn" data-ve="undo" id="ve-undo" aria-label="Undo" title="Undo (Ctrl+Z)">↶</button><button class="btn" data-ve="redo" id="ve-redo" aria-label="Redo" title="Redo (Ctrl+Y)">↷</button><button class="btn" data-ve="templates">Templates</button><span class="sep"></span>`);
   bar.querySelector('[data-ve="vector"]').insertAdjacentHTML('afterend', '<button class="btn" data-ve="drawon">✏️ Draw on video</button><button class="btn" data-ve="mathadd">∑ Math</button><button class="btn" data-ve="credits">🎞 Credits</button><button class="btn" data-ve="brand">Brand kit</button>');
-  bar.querySelector('[data-ve="music"]').insertAdjacentHTML('afterend', '<button class="btn" data-ve="voice" id="ve-voice">🎙 Voice-over</button>');
+  bar.querySelector('[data-ve="music"]').insertAdjacentHTML('afterend', '<button class="btn" data-ve="voice" id="ve-voice">🎙 Voice-over</button><button class="btn" data-ve="film">⏺ Camera</button>');
   bar.insertAdjacentHTML('beforeend', '<span class="proj-name" id="ve-name"></span>');
   const side = $('#panel-video .ve-side');
   $('#vi-extra').innerHTML = `
     <div id="vx-sound"><div class="grid2"><label class="field">Fade in (s) <input type="number" id="vx-fi" min="0" max="10" step="0.1" /></label><label class="field">Fade out (s) <input type="number" id="vx-fo" min="0" max="10" step="0.1" /></label></div>
       <div class="btn-wrap"><button class="btn sm" data-ve="silence">✂ Remove silences</button><button class="btn sm" data-ve="detach">Split off the sound</button></div></div>
-    <div class="btn-wrap" id="vx-media"><button class="btn sm" data-ve="replace">Replace media</button><button class="btn sm" data-ve="toov">Move to overlays</button><button class="btn sm" data-ve="tomain">Move to main track</button><button class="btn sm" data-ve="editdraw">✏️ Edit drawing</button></div>
+    <div class="btn-wrap" id="vx-media"><button class="btn sm" data-ve="replace">Replace media</button><button class="btn sm" data-ve="proxy">⚡ Make a quick copy</button><button class="btn sm" data-ve="toov">Move to overlays</button><button class="btn sm" data-ve="tomain">Move to main track</button><button class="btn sm" data-ve="editdraw">✏️ Edit drawing</button></div>
     <label class="row" id="vx-looprow"><input type="checkbox" id="vx-loop" /> Loop the drawing</label>
     <details id="vx-mathbox"><summary>Math script</summary><textarea id="mx2-src" rows="6" spellcheck="false" aria-label="LaTeX script"></textarea><div class="mx-err" id="mx2-err"></div>
       <h4>What's on screen, and when</h4><label class="row col">Quick set <select id="mx2-plan"><option value="">Choose…</option>${opt(PLANS)}</select></label><label class="row col">Seconds per part <input type="number" id="mx2-secs" min="0.3" max="30" step="0.1" value="2.5" /></label>
@@ -103,7 +104,7 @@ function sizer() {
 function panel(it, type) {
   if (!it) return; const show = (id, on) => ($(id).hidden = !on), pic = type === 'clip' || type === 'ov', snd = VE.sounding(it);
   show('#vx-sound', snd); show('#vx-media', pic || type === 'aud'); show('#vx-looprow', it.kind === 'anim'); show('#vx-mathbox', it.kind === 'math'); show('#vx-focusbox', pic && it.kind !== 'math'); show('#vx-cutbox', pic && it.kind !== 'math');
-  const b = (a) => $(`#vx-media [data-ve="${a}"]`); b('toov').hidden = type !== 'clip'; b('tomain').hidden = type !== 'ov' || !!it.full; b('editdraw').hidden = !(it.kind === 'anim' && it.proj); b('replace').hidden = it.kind === 'anim' || it.kind === 'math'; $('#vx-sound [data-ve="silence"]').hidden = type === 'ov'; $('#vx-sound [data-ve="detach"]').hidden = it.kind !== 'video';
+  const b = (a) => $(`#vx-media [data-ve="${a}"]`); b('toov').hidden = type !== 'clip'; b('tomain').hidden = type !== 'ov' || !!it.full; b('editdraw').hidden = !(it.kind === 'anim' && it.proj); b('replace').hidden = it.kind === 'anim' || it.kind === 'math'; b('proxy').hidden = !desktop || it.kind !== 'video' || !!it.proxyMid; $('#vx-sound [data-ve="silence"]').hidden = type === 'ov'; $('#vx-sound [data-ve="detach"]').hidden = it.kind !== 'video';
   if (snd) { $('#vx-fi').value = it.fadeIn; $('#vx-fo').value = it.fadeOut; } if (it.kind === 'anim') $('#vx-loop').checked = !!it.loop;
   if (pic) {
     const f = it.focus, c = it.cut; $('#fx-mode').value = f.mode; for (const k of ['blur', 'dim', 'size', 'soft']) { $('#fx-' + k).value = f[k]; $(`#fx-${k}-v`).textContent = f[k]; $('#fx-' + k).closest('label').hidden = f.mode === 'off' || (k === 'size' && f.mode === 'person'); } $('#fx-hint').textContent = { point: 'Click the preview to place the focus.', tilt: 'Click the preview to move the sharp band.', auto: 'Follows the sharpest part of the picture as it moves.', person: 'Works like portrait mode on a phone.' }[f.mode] || 'Draw the eye to one thing by softening everything else.';
@@ -142,10 +143,10 @@ const nameLabel = () => ($('#ve-name').textContent = V.name + (V.dirty ? ' •' 
 export const videoHasUnsaved = () => V.dirty && (V.clips.length || V.overlays.length || V.texts.length);
 const mids = new WeakMap(); // media already stored, so each file is only copied once
 async function mid(blob, name) { if (!blob) return null; if (!mids.has(blob)) mids.set(blob, putMedia(blob, name).catch((e) => { mids.delete(blob); throw e; })); return mids.get(blob); }
-const KEEP = ['kind', 'name', 'id', 'in', 'out', 'dur', 'volume', 'muted', 'fit', 'speed', 'curve', 'curveId', 'keepPitch', 'fadeIn', 'fadeOut', 'cut', 'focus', 'grade', 'trans', 'base', 'keys', 'start', 'end', 'blend', 'loop', 'full', 'placeholder', 'missing', 'credit', 'brand', 'text', 'font', 'size', 'color', 'stroke', 'strokeW', 'shadow', 'box', 'boxColor', 'align', 'x', 'y', 'anim', 'math', 'holds', 'fps'];
+const KEEP = ['kind', 'name', 'id', 'in', 'out', 'dur', 'volume', 'muted', 'fit', 'speed', 'curve', 'curveId', 'keepPitch', 'fadeIn', 'fadeOut', 'cut', 'focus', 'grade', 'trans', 'base', 'keys', 'start', 'end', 'blend', 'loop', 'full', 'proxyMid', 'placeholder', 'missing', 'credit', 'brand', 'text', 'font', 'size', 'color', 'stroke', 'strokeW', 'shadow', 'box', 'boxColor', 'align', 'x', 'y', 'anim', 'math', 'holds', 'fps'];
 async function pack(it) {
   const o = {}; for (const k of KEEP) if (it[k] !== undefined) o[k] = it[k];
-  if (it._mid) o.mid = it._mid; else if (it.kind === 'anim') { o.frames = []; for (const f of it.frames) { let b = f._blob; if (!b) b = f._blob = await canvasToBlob(f); o.frames.push(await mid(b, it.name)); } if (it.proj) o.proj = await mid(it.proj, it.name); }
+  if (it._mid) o.mid = it._mid; else if (it.kind === 'anim') { if (!it.frames._pack) { const l = []; for (const f of it.frames) l.push(await canvasToBlob(f)); it.frames._pack = new Blob(l); it.frames._sizes = l.map((b) => b.size); } o.frames = await mid(it.frames._pack, `${it.name}.bin`); o.sizes = it.frames._sizes; if (it.proj) o.proj = await mid(it.proj, it.name); }
   else if (it.file) o.mid = await mid(it.file, it.file.name); else if (it.kind === 'image' && it.el) { const c = it.el instanceof HTMLCanvasElement ? it.el : Object.assign(document.createElement('canvas'), { width: it.el.naturalWidth, height: it.el.naturalHeight }); if (c !== it.el) c.getContext('2d').drawImage(it.el, 0, 0); it.file = new File([await canvasToBlob(c)], it.name + '.png', { type: 'image/png' }); o.mid = await mid(it.file, it.file.name); } return o;
 }
 async function usedFonts() { // fonts you made or loaded travel with the project
@@ -160,8 +161,8 @@ export async function serializeVideo() {
 async function unpack(o, lost) {
   const it = { ...VE.newItem(o.kind, String(o.name || 'Clip').slice(0, 120), {}), ...structuredClone(o) }; delete it.mid; it.cut = { ...newCut(), ...o.cut }; it.focus = { ...newFocus(), ...o.focus }; it.grade = { ...newGrade(), ...o.grade }; it._map = null;
   if (o.kind === 'text') return it; if (o.kind === 'math') { it.math = { name: '', script: String(o.math?.script || ''), style: cleanStyle(o.math?.style), times: Array.isArray(o.math?.times) ? o.math.times : [] }; it._c = await compile(it.math.script, it.math.style); fixTimes(it); return it; }
-  if (o.kind === 'anim') { it.frames = []; for (const m of o.frames || []) { const b = await getMedia(m); if (b) { const im = await createImageBitmap(b), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); c._blob = b; mids.set(b, Promise.resolve(m)); it.frames.push(c); } } if (o.proj) { it.proj = await getMedia(o.proj); if (it.proj) mids.set(it.proj, Promise.resolve(o.proj)); } if (it.frames.length) return it; }
-  else if (o.mid) { const f = await getMedia(o.mid); if (f) { mids.set(f, Promise.resolve(o.mid)); try { if (o.kind === 'image') { const m = await mediaFromFile(new File([f], f.name, { type: f.type || 'image/png' })); mids.set(m.file, Promise.resolve(o.mid)); Object.assign(it, { el: m.el, url: m.url, file: f }); } else { const shared = all2.get(o.mid); const m = shared && o.kind === 'video' && !o._own ? shared : await openMedia(f, o.kind === 'audio' ? 'audio' : 'video'); all2.set(o.mid, m); Object.assign(it, { el: m.el, url: m.url, file: f }); } it.missing = false; return it; } catch (e) { console.warn(e); } } }
+  if (o.kind === 'anim') { it.frames = []; const b = await getMedia(o.frames); if (b) { let p = 0; for (const n of o.sizes || []) { const im = await createImageBitmap(b.slice(p, p + n, 'image/png')), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); it.frames.push(c); p += n; } it.frames._pack = b; it.frames._sizes = o.sizes; mids.set(b, Promise.resolve(o.frames)); } delete it.sizes; if (o.proj) { it.proj = await getMedia(o.proj); if (it.proj) mids.set(it.proj, Promise.resolve(o.proj)); } if (it.frames.length) return it; }
+  else if (o.mid) { const f = await getMedia(o.mid); if (f) { mids.set(f, Promise.resolve(o.mid)); try { if (o.kind === 'image') { const m = await mediaFromFile(new File([f], f.name, { type: f.type || 'image/png' })); mids.set(m.file, Promise.resolve(o.mid)); Object.assign(it, { el: m.el, url: m.url, file: f }); } else { const shared = all2.get(o.mid); const m = shared && o.kind === 'video' && !o._own ? shared : await openMedia(f, o.kind === 'audio' ? 'audio' : 'video'); all2.set(o.mid, m); Object.assign(it, { el: m.el, url: m.url, file: f }); if (it.proxyMid) await useProxy(it, await getMedia(it.proxyMid)); } it.missing = false; return it; } catch (e) { console.warn(e); } } }
   // keep the gap in the timeline so nothing else moves, and let the person point to the file again
   lost.push(it); Object.assign(it, { _mid: o.mid, missing: true, placeholder: true, _kind: o.kind, kind: o.kind === 'audio' ? 'audio' : 'image', el: o.kind === 'audio' ? new Audio() : placeholderCanvas(V.w, V.h, ['#3a1f2a', '#1f1a2b']) }); return it;
 }
@@ -183,26 +184,57 @@ async function relink(lost) {
 }
 export async function swapMedia(it, f, keepTrim = false) {
   const m = await mediaFromFile(f), L = VE.len(it), was = { in: it.in, out: it.out }; if (it.kind === 'audio' && m.kind === 'image') throw new Error('Choose a sound or video file.'); const aud = it.kind === 'audio';
-  Object.assign(it, { kind: aud ? 'audio' : m.kind === 'audio' ? 'audio' : m.kind, el: m.el, url: m.url, file: m.file, dur: m.dur, name: f.name, missing: false, placeholder: false, endFrame: null, _mid: null, _map: null, _wk: null, _wf: '' }); if (aud && m.kind === 'video') it.el = (await openMedia(m.file, 'audio')).el;
+  Object.assign(it, { kind: aud ? 'audio' : m.kind === 'audio' ? 'audio' : m.kind, el: m.el, url: m.url, file: m.file, dur: m.dur, name: f.name, missing: false, placeholder: false, proxyMid: '', endFrame: null, _mid: null, _map: null, _wk: null, _wf: '' }); if (aud && m.kind === 'video') it.el = (await openMedia(m.file, 'audio')).el;
   if (keepTrim && was.out <= m.dur + 0.1) { it.in = was.in; it.out = Math.min(was.out, m.dur); } else { it.in = 0; it.out = Math.min(m.dur, L); } if (m.kind === 'video') { it.muted = V.overlays.includes(it); it.fit = 'cover'; } VE.captureEnd(it);
 }
+let warned = false;
 async function autosave() {
   if (V.offline || V.recording || V.playing || rec) return; checkpoint(); if (!V._draft) return;
-  try { const p = await serializeVideo(); V._draft = false; await putDraft('video', { ...p, saved: V.saved }); if (V.saved && V.dirty) { await saveProject('video', V.name, p); V.dirty = false; nameLabel(); } } catch (e) { console.warn('Autosave:', e); }
+  try {
+    const p = await serializeVideo(); V._draft = false; await putDraft('video', { ...p, saved: V.saved, file: V.file || '' }); if (!V.saved || !V.dirty) return;
+    if (desktop) { if (!V.file) return; try { await writeProject(V.file, p); warned = false; } catch (e) { if (!warned) toast(`Couldn't autosave to ${V.file}. ${cleanErr(e)} Your changes are kept on this computer meanwhile.`, 9000); warned = true; return; } } else await saveProject('video', V.name, p);
+    V.dirty = false; nameLabel();
+  } catch (e) { console.warn('Autosave:', e); }
 }
+const cleanErr = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+/** Desktop: write the project file anywhere, optionally with copies of everything it uses beside it. */
+async function writeProject(file, p) {
+  const r = await desktop.project.save(file, JSON.stringify(p), !!V.collect); if (Object.keys(r.moved).length) for (const b of [...all().flatMap((x) => [x.file, x.proj, x.frames?._pack]), V.music?.file, ...V.customFonts.map((f) => f._blob)]) { const was = b && mids.has(b) ? await mids.get(b) : ''; if (was.startsWith('path:') && r.moved[was.slice(5)]) mids.set(b, Promise.resolve('path:' + r.moved[was.slice(5)])); }
+}
+const baseName = (f) => f.split(/[\\/]/).pop().replace(/\.cdvideo$/i, '');
+/** Save without asking. Desktop: to a path, or the project's own file, or the usual folder. Returns where it went. */
+export async function saveTo(file, collect) {
+  checkpoint(); if (collect !== undefined) V.collect = collect; if (!desktop) { V.name = await saveProject('video', V.name, await serializeVideo()); V.saved = true; V.dirty = false; nameLabel(); return `${V.name} in ${await storageLocation()}`; }
+  file ||= V.file || `${(await desktop.fs.info()).folder}/Videos/${V.name.replace(/[\\/:*?"<>|]/g, '_')}.cdvideo`; V.name = baseName(file); await writeProject(file, await serializeVideo()); V.file = file; V.saved = true; V.dirty = false; nameLabel(); return file;
+}
+export async function openFile(file) { const r = await desktop.project.open(file); await loadVideoProject(JSON.parse(r.json)); V.file = r.file; V.name = baseName(r.file); V.saved = true; V.dirty = false; nameLabel(); }
 /** After a crash or an accidental close, offer the last state. */
 export async function offerRecovery() {
   const d = await getDraft('video'); if (!d || !d.draft || !(d.draft.clips?.length || d.draft.overlays?.length || d.draft.texts?.length)) return; if (V.clips.length) return;
   const r = await dialog(`<h2>Pick up where you left off?</h2><p>"${esc(d.draft.name)}" was being edited ${timeAgo(d.at)}.</p>`, [{ label: 'Start fresh', value: false }, { label: 'Open it', value: true, primary: true }]); if (!r.value) return clearDraft('video');
-  try { await loadVideoProject(d.draft); V.saved = !!d.draft.saved; V.dirty = true; nameLabel(); } catch (e) { toast('Could not reopen it: ' + e.message, 6000); }
+  try { await loadVideoProject(d.draft); V.saved = !!d.draft.saved; V.file = d.draft.file || ''; V.dirty = true; nameLabel(); } catch (e) { toast('Could not reopen it: ' + e.message, 6000); }
 }
 async function save(as) {
-  checkpoint(); if (!V.saved || as) { const n = await promptDlg(as ? 'Save a copy' : 'Save video project', 'Name', V.name); if (!n) return; V.name = n; }
-  try { toast('Saving…', 30000); const p = await serializeVideo(); V.name = await saveProject('video', V.name, p); V.saved = true; V.dirty = false; nameLabel(); toast(`Saved "${V.name}" to ${await storageLocation()}`); } catch (e) { toast('Could not save: ' + (e.message || e), 7000); }
+  checkpoint(); try {
+    if (desktop) {
+      let file = as ? '' : V.file; if (!file) {
+        file = await desktop.project.choose(V.name); if (!file) return;
+        const r = await dialog(`<h2>Where should the footage live?</h2><p>The project will be saved as <code>${esc(file)}</code>.</p><label class="row"><input type="radio" name="sv" value="link" ${V.collect ? '' : 'checked'}> <span><strong>Leave my files where they are.</strong> Saves space. If they're on an external drive, connect it when you edit.</span></label><label class="row"><input type="radio" name="sv" value="copy" ${V.collect ? 'checked' : ''}> <span><strong>Copy everything next to the project.</strong> The folder works by itself, so you can move the drive to another computer.</span></label>`, [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }]); if (!r.value) return; V.collect = r.el.querySelector('[name=sv]:checked').value === 'copy';
+      }
+      const pb = V.collect ? progressBox('Saving your project') : null, off = pb && desktop.project.onProgress((p) => pb.update(p)); try { if (!pb) toast('Saving…', 30000); await saveTo(file); } finally { off && off(); pb && pb.close(); } return toast(`Saved to ${V.file}`, 5000);
+    }
+    if (!V.saved || as) { const n = await promptDlg(as ? 'Save a copy' : 'Save video project', 'Name', V.name); if (!n) return; V.name = n; } toast('Saving…', 30000); toast('Saved ' + (await saveTo(null)));
+  } catch (e) { toast('Could not save: ' + cleanErr(e), 8000); }
 }
-async function blank() { VE.pause(); V.music?.el.pause(); restore({ ...snapshot(), clips: [], overlays: [], texts: [], audios: [], music: null, grade: newGrade(), cues: [], frame: { x: 0, y: 0, s: 1, r: 0, crop: 'none', round: 0, border: 0, borderColor: '#ffffff' }, order: ['main'], hide: [], bg: '#000000' }); undoS = []; redoS = []; base = snapshot(); sig = signature(); Object.assign(V, { name: 'Untitled video', saved: false, dirty: false, _draft: false, t: 0 }); buttons(); nameLabel(); await clearDraft('video'); }
+async function blank() { VE.pause(); V.music?.el.pause(); restore({ ...snapshot(), clips: [], overlays: [], texts: [], audios: [], music: null, grade: newGrade(), cues: [], frame: { x: 0, y: 0, s: 1, r: 0, crop: 'none', round: 0, border: 0, borderColor: '#ffffff' }, order: ['main'], hide: [], bg: '#000000' }); undoS = []; redoS = []; base = snapshot(); sig = signature(); Object.assign(V, { name: 'Untitled video', file: '', collect: false, saved: false, dirty: false, _draft: false, t: 0 }); buttons(); nameLabel(); await clearDraft('video'); }
 export const newVideo = blank;
+async function openDesktop() {
+  const l = await desktop.project.recent(), r = await dialog(`<h2>Open a video project</h2><div class="list">${l.map((p, i) => `<div class="item"><span class="name">${esc(p.name)}<br><small class="hint">${esc(p.dir)}</small></span><small>${p.updated ? timeAgo(p.updated) : 'not connected'}</small><button class="btn sm primary" data-o="${i}" ${p.updated ? '' : 'disabled'}>Open</button><button class="btn sm" data-d="${i}">Remove from list</button></div>`).join('') || '<p class="hint">Projects you save or open appear here.</p>'}</div><p class="hint">Projects can be in any folder, including an external drive. "Not connected" means the drive or folder isn't there right now.</p>`, [{ label: 'Save a copy of this one…', value: { as: 1 } }, { label: 'Close', value: null }, { label: 'Browse…', value: { b: 1 }, primary: true }], { onOpen: (b, done) => b.addEventListener('click', (e) => { const o = e.target.closest('[data-o]'), d = e.target.closest('[data-d]'); if (o) done({ o: l[+o.dataset.o].file }); if (d) done({ d: l[+d.dataset.d].file }); }) });
+  const v = r.value; if (!v) return; if (v.as) return save(true); if (v.d) { await desktop.project.forget(v.d); return openDesktop(); } const f = v.o || (await desktop.project.pick()); if (!f) return;
+  if (videoHasUnsaved() && !(await confirmDlg('Unsaved changes', 'Open another project and lose unsaved changes?', 'Open'))) return; try { toast('Opening…', 30000); await openFile(f); toast('Opened ' + V.name); } catch (e) { toast('Could not open: ' + cleanErr(e), 8000); }
+}
 async function openDialog() {
+  if (desktop) return openDesktop();
   let items; try { items = await listProjects('video'); } catch (e) { return toast(e.message, 6000); }
   const r = await dialog(`<h2>Open a video project</h2><p class="hint">Projects are saved in ${esc(await storageLocation())}. Copies of the clips stay on this device.</p><div class="list">${items.map((p) => `<div class="item"><span class="name">${esc(p.name)}</span><small>${timeAgo(p.updated)}</small><button class="btn sm primary" data-o="${esc(p.name)}">Open</button><button class="btn sm" data-d="${esc(p.name)}">Delete</button></div>`).join('') || '<p class="hint">No saved videos yet.</p>'}</div>`, [{ label: 'Save a copy of this one', value: { as: 1 } }, { label: 'Close', value: null }], { onOpen: (b, done) => b.addEventListener('click', (e) => { const o = e.target.closest('[data-o]'), d = e.target.closest('[data-d]'); if (o) done({ o: o.dataset.o }); if (d) done({ d: d.dataset.d }); }) });
   if (!r.value) return; if (r.value.as) return save(true);
@@ -211,7 +243,23 @@ async function openDialog() {
   try { toast('Opening…', 30000); await loadVideoProject(await loadProject('video', r.value.o)); V.name = r.value.o; V.saved = true; V.dirty = false; nameLabel(); toast('Opened ' + V.name); } catch (e) { toast('Could not open: ' + e.message, 7000); }
 }
 /** Free the space used by media that no saved video, kit or credit needs any more. */
-async function tidy() { try { const used = new Set(), eat = (o) => JSON.stringify(o, (k, v) => { if ((k === 'mid' || k === 'proj') && typeof v === 'string') used.add(v); if (k === 'frames' && Array.isArray(v)) v.forEach((x) => typeof x === 'string' && used.add(x)); return v; }); for (const kind of ['video', 'brand']) for (const p of await listProjects(kind)) eat(await loadProject(kind, p.name)); eat(await serializeVideo()); eat((await getDraft('video'))?.draft || {}); await cleanMedia(used); } catch (e) { console.warn('Tidy:', e); } }
+async function tidy() { try { const used = new Set(), eat = (o) => JSON.stringify(o, (k, v) => { if ((k === 'mid' || k === 'proj') && typeof v === 'string') used.add(v); if (k === 'frames' && typeof v === 'string') used.add(v); return v; }); for (const kind of ['video', 'brand']) for (const p of await listProjects(kind)) eat(await loadProject(kind, p.name)); eat(await serializeVideo()); eat((await getDraft('video'))?.draft || {}); await cleanMedia(used); } catch (e) { console.warn('Tidy:', e); } }
+
+// ================================================================ quick copies of heavy footage (desktop)
+async function useProxy(it, f) { if (!f) { it.proxyMid = ''; return; } const url = URL.createObjectURL(f); it.el = await loadMedia(url); it.url = url; mids.set(f, Promise.resolve(it.proxyMid || (it.proxyMid = 'path:' + pathOf(f)))); }
+async function makeProxy(it) {
+  if (!it || it.kind !== 'video') return; if (!(await desktop.engine.info())?.ffmpeg) return dialog('<h2>Quick copies need FFmpeg</h2><p>Install FFmpeg on this computer (it\'s free, from ffmpeg.org), then restart Creative Director. Quick copies make 4K and other heavy footage smooth to edit. Exports still use your original files.</p>');
+  const pb = progressBox(`Making a quick copy of ${it.name}`); try { const f = await nativeConvert(it.file, { height: 720 }, (p) => pb.update(p)); for (const c of all()) if (c.file === it.file && c.kind === 'video') { c.proxyMid = ''; await useProxy(c, f); } redraw(true); toast('Done. Editing uses the quick copy; exporting uses your original.', 5000); } catch (e) { if (!pb.cancelled) toast('Could not make the copy: ' + cleanErr(e), 7000); } finally { pb.close(); }
+}
+/** The finished picture at a moment, as a canvas. */
+export async function still(t, width = 960) {
+  const k0 = V.t, rs = V.recording, sel = V.sel; await seekAll(t); V.sel = null; V.recording = true; V.t = t;
+  try { VE.draw(); const c = document.createElement('canvas'), k = Math.min(1, width / V.w); c.width = Math.round(V.w * k); c.height = Math.round(V.h * k); c.getContext('2d').drawImage(VE.canvas(), 0, 0, c.width, c.height); return c; } finally { V.t = k0; V.recording = rs; V.sel = sel; VE.draw(true); }
+}
+async function seekAll(at, skip) {
+  const els = [], L = VE.locate(at), add = (c, l) => { const m = VE.mediaAt(c, l); if (Math.abs(c.el.currentTime - m) > 0.02) els.push(new Promise((ok) => { c.el.addEventListener('seeked', ok, { once: true }); c.el.currentTime = m; setTimeout(ok, 3000); })); };
+  if (L && V.clips[L.i].kind === 'video') add(V.clips[L.i], L.local); if (L && L.i && V.clips[L.i].trans.type !== 'cut') els.push(VE.captureEnd(V.clips[L.i - 1], true)); for (const v of V.overlays) if (v.kind === 'video' && v !== skip && at >= v.start && at <= v.start + VE.len(v)) add(v, at - v.start); await Promise.all(els);
+}
 
 // ================================================================ fast export
 const soundParts = () => { const out = []; V.clips.forEach((c, i) => { if (c.kind === 'video' && !c.muted && c.volume > 0) out.push([c, VE.clipStart(i)]); }); for (const c of [...V.overlays, ...V.audios]) if (VE.sounding(c) && !c.missing && !c.muted && c.volume > 0) out.push([c, c.start]); return out.map(([c, start]) => { const L = VE.len(c); return { blob: c.file, start, len: L, map: (t) => VE.mediaAt(c, t), keepPitch: c.keepPitch, gain: (t) => c.volume * fadeGain(t, L, c.fadeIn, c.fadeOut) }; }); };
@@ -262,6 +310,7 @@ async function silenceDialog() {
 // ================================================================ math overlays
 function fixTimes(it) { const n = it._c.bits.length, T = it.math.times; if (T.length !== n) it.math.times = plan(it._c.bits, it._plan || 'build', 2.5, T).map((d, i) => (T[i] && i < T.length - 1 ? T[i] : d)); it.in = 0; it.dur = 3600; it.out = Math.max(0.5, it.out && it._kept ? it.out : scriptLength(it.math.times)); it._map = null; }
 export async function addMath({ script, style, times, name = '', mode, secs = 2.5, start }) { const it = VE.newItem('math', name || 'Math', { muted: true, start: start ?? V.t, fit: 'stretch', math: { name, script: String(script), style: { ...newStyle(), ...style }, times: times || [] } }); it._c = await compile(it.math.script, it.math.style); if (!it._c.bits.length) throw new Error(it._c.errors[0]?.message || 'The script is empty.'); it._plan = mode; if (mode) it.math.times = plan(it._c.bits, mode, secs); it.name = name || it._c.bits[0].label.slice(0, 30); fixTimes(it); V.overlays.push(it); V.sel = { type: 'ov', i: V.overlays.length - 1 }; redraw(true); return { item: it, errors: it._c.errors }; }
+export async function recompileMath(it) { it._c = await compile(it.math.script, it.math.style); fixTimes(it); it.out = scriptLength(it.math.times); }
 async function recompile(it) { it._c = await compile(it.math.script, it.math.style); fixTimes(it); it.out = scriptLength(it.math.times); $('#mx2-err').innerHTML = it._c.errors.map((e) => `<p>${esc(e.message)}</p>`).join(''); bitTable(it); VE.renderTracks(); VE.draw(true); }
 function timesChanged(it, table) { it.out = scriptLength(it.math.times); it._map = null; if (table) bitTable(it); VE.renderTracks(); VE.draw(true); }
 function bitTable(it) {
@@ -285,7 +334,7 @@ async function drawOn(it) {
   /** The footage behind the drawing at a moment of the drawing. */
   const under = async (t) => {
     const at = start + t; if (at > VE.total() + 0.05 && V.clips.length) return null; const keep = V.t, rs = V.recording; V.t = at; V._skip = it ? 'ov:' + it.id : null; V.recording = true;
-    try { const els = [], L = VE.locate(at), add = (c, l) => { const m = VE.mediaAt(c, l); if (Math.abs(c.el.currentTime - m) > 0.02) els.push(new Promise((ok) => { c.el.addEventListener('seeked', ok, { once: true }); c.el.currentTime = m; setTimeout(ok, 2500); })); }; if (L && V.clips[L.i].kind === 'video') add(V.clips[L.i], L.local); for (const v of V.overlays) if (v.kind === 'video' && v !== it && at >= v.start && at <= v.start + VE.len(v)) add(v, at - v.start); await Promise.all(els); V.t = at; V.recording = true; VE.draw(); const c = document.createElement('canvas'), k = Math.min(1, 1280 / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(VE.canvas(), cx0 - (w * sc) / 2, cy0 - (h * sc) / 2, w * sc, h * sc, 0, 0, c.width, c.height); return c; } finally { V.t = keep; V._skip = null; V.recording = rs; }
+    try { await seekAll(at, it); V.t = at; V.recording = true; VE.draw(); const c = document.createElement('canvas'), k = Math.min(1, 1280 / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(VE.canvas(), cx0 - (w * sc) / 2, cy0 - (h * sc) / 2, w * sc, h * sc, 0, 0, c.width, c.height); return c; } finally { V.t = keep; V._skip = null; V.recording = rs; }
   };
   const res = await hooks.draw({ ...o, w, h, under, name: it ? it.name : 'Drawing' }); VE.refreshFonts(); if (!res) return VE.draw(true); const nat = res.holds.reduce((a, x) => a + x, 0) / res.fps;
   if (it) { Object.assign(it, { frames: res.frames, holds: res.holds, fps: res.fps, proj: res.proj, endFrame: null, _map: null }); if (!it.loop) { it.dur = nat; it.out = nat; it.in = 0; } }
@@ -295,6 +344,7 @@ async function drawOn(it) {
 // ================================================================ credits, brand kits, templates
 async function stored(kind, name) { return loadProject(kind, name); }
 const KIT = '_Credits';
+export const creditList = () => credits();
 async function credits() { try { const p = (await listProjects('brand')).some((x) => x.name === KIT) ? await stored('brand', KIT) : null; return p?.credits || []; } catch { return []; } }
 const saveCredits = (l) => saveProject('brand', KIT, { app: 'creative-director', kind: 'credits', credits: l });
 export async function addCredit(c) {
@@ -354,6 +404,7 @@ async function act(a, btn, it) {
   switch (a) {
     case 'undo': return step(undoS, redoS); case 'redo': return step(redoS, undoS);
     case 'vsave': return save(false); case 'vopen': return openDialog(); case 'vnew': if (videoHasUnsaved() && !(await confirmDlg('Start a new video?', 'Unsaved changes are lost.', 'Start new'))) return; return blank();
+    case 'film': return openTakes();
     case 'templates': return templatesDialog(); case 'brand': return brandDialog(); case 'credits': return creditsDialog(); case 'voice': return voice(); case 'silence': return silenceDialog();
     case 'zoomin': return setZoom(V.zoom * 1.5); case 'zoomout': return setZoom(V.zoom / 1.5); case 'zoomfit': return setZoom(1); case 'tlsize': { const t = $('#ve-timeline'), b = $('#ve-tlsize'); if (t.classList.contains('mini')) { t.classList.remove('mini'); t.classList.add('big'); } else if (t.classList.contains('big')) t.classList.remove('big'); else t.classList.add('mini'); b.setAttribute('aria-expanded', !t.classList.contains('mini')); return; }
     case 'drawon': return drawOn(null); case 'editdraw': return it?.proj && drawOn(it);
@@ -362,6 +413,7 @@ async function act(a, btn, it) {
     case 'toov': { if (type !== 'clip') return; const at = VE.clipStart(V.sel.i); V.clips.splice(V.sel.i, 1); it.start = at; if (it.kind === 'video') it.el = (await openMedia(it.file, 'video')).el; V.overlays.push(it); V.sel = { type: 'ov', i: V.overlays.length - 1 }; return redraw(true); }
     case 'tomain': { if (type !== 'ov') return; V.overlays.splice(V.sel.i, 1); const L = VE.locate(it.start), i = L ? (L.local < VE.len(V.clips[L.i]) / 2 ? L.i : L.i + 1) : 0; V.clips.splice(i, 0, it); V.sel = { type: 'clip', i }; return redraw(true); }
     case 'detach': { if (!it || it.kind !== 'video') return; const s = VE.newItem('audio', it.name + ' (sound)', { ...VE.copyParts(it), file: it.file, dur: it.dur, in: it.in, out: it.out, speed: it.speed, curveId: it.curveId, volume: it.volume, fadeIn: it.fadeIn, fadeOut: it.fadeOut, keepPitch: it.keepPitch, muted: false, start: type === 'clip' ? VE.clipStart(V.sel.i) : it.start }); const m = await openMedia(it.file, 'audio').catch(() => openMedia(it.file, 'video')); s.el = m.el; s.url = m.url; it.muted = true; V.audios.push(s); V.sel = { type: 'aud', i: V.audios.length - 1 }; return redraw(true); }
+    case 'proxy': return makeProxy(it);
     case 'framereset': V.frame = { x: 0, y: 0, s: 1, r: 0, crop: 'none', round: 0, border: 0, borderColor: '#ffffff' }; V.bg = '#000000'; framePanel(); touch(); return VE.draw(true);
     case 'focusfind': { if (!it || !it.focus) return; const src = it.kind === 'anim' ? it.frames[0] : it.el, w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height, d = detectFocus(src, w, h); Object.assign(it.focus, { x: d.x, y: d.y }); if (it.focus.mode === 'off') it.focus.mode = 'point'; V.peaking = true; $('#fx-peak').checked = true; panel(it, type); touch(); VE.draw(true); return toast('Focus found. The orange outline shows what is sharp.'); }
     case 'ckpick': { if (!it) return; const src = it.el || it.frames?.[0], c = document.createElement('canvas'); c.width = c.height = 40; const x = c.getContext('2d'); x.drawImage(src, 0, 0, 40, 40); const p = [[1, 1], [38, 1], [1, 12], [38, 12]].map(([a, b]) => [...x.getImageData(a, b, 1, 1).data]).sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0]; it.cut.color = '#' + p.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join(''); panel(it, type); touch(); return VE.draw(true); }

@@ -88,7 +88,7 @@ export function formula(src) {
   const atom = () => { const t = tk[i++]; if (t === undefined) throw new Error('The formula ends too early.'); if (t === '(') { const a = expr(); if (tk[i++] !== ')') throw new Error('A bracket is missing.'); return a; } if (/^[\d.]/.test(t)) { const n = parseFloat(t); return () => n; } const n = t.toLowerCase(); if (n === 'x' || n === 't') return (x) => x; if (n in C) return () => C[n]; if (F[n]) { const a = tk[i] === '(' ? atom() : power(); return (x) => F[n](a(x)); } throw new Error(`Don't know "${t}" in the formula.`); };
   const f = expr(); if (i < tk.length) throw new Error(`Unexpected "${tk[i]}" in the formula.`); return f;
 }
-const U = 85; // one diagram unit, in 1/100 em
+const U = 125; // one diagram unit, in 1/100 em
 async function diagram(lines, o) {
   const steps = [[]], push = (d, s = {}) => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'path'); el.setAttribute('d', d); const nums = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g); if (!nums) return; const L = el.getTotalLength(), n = Math.max(1, Math.min(200, Math.ceil(L / 6))), b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i <= n; i++) { const p = el.getPointAtLength((L * i) / n); b[0] = Math.min(b[0], p.x); b[1] = Math.min(b[1], p.y); b[2] = Math.max(b[2], p.x); b[3] = Math.max(b[3], p.y); } steps[steps.length - 1].push({ k: 's', d, P: new Path2D(d), L, lw: s.width || 4, c: s.color || null, fill: s.fill || null, dash: s.dash || null, m: [1, 0, 0, 1, 0, 0], b }); };
   const X = (v) => +(v * U).toFixed(2), Y = (v) => +(-v * U).toFixed(2), P = (x, y) => `${X(x)} ${Y(y)}`;

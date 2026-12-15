@@ -97,6 +97,13 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Prepare Rust for both kinds of Mac
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Test the native engine
+        run: cargo test --release --locked --manifest-path engine/Cargo.toml
+
       - name: Build desktop app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

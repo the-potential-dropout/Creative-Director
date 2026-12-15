@@ -11,6 +11,8 @@ import { initVideo2, offerRecovery, videoHasUnsaved, addMath } from './video2.js
 import { initMathTab, onMathShown, mathHasUnsaved } from './mathtab.js';
 import { initViewer3D, onModelShown, hasModel, getModelPicture } from './viewer3d.js';
 import { initAI, openAI } from './ai.js';
+import { initTools } from './tools.js';
+import { initPad } from './pad.js';
 import TERMS from '../TERMS.md?raw';
 import PRIVACY from '../PRIVACY.md?raw';
 import ACCESSIBILITY from '../ACCESSIBILITY.md?raw';
@@ -254,7 +256,9 @@ initViewer3D({ toVideo: async (file) => { showTab('video'); await VE.addMedia([f
 initMathTab({ fontOptions: () => VE.fontOptions(), toVideo: async (m) => { showTab('video'); try { await addMath(m); toast('Maths added as an overlay at the playhead.'); } catch (e) { toast(e.message, 6000); } } });
 initVideo2({ designedFont: getDesignedFont, palette: usePalette, showMath: () => showTab('math'), draw: async (o) => { showTab('anim'); try { return await drawOver(o); } finally { showTab('video'); } } });
 $('#a-session-done').addEventListener('click', () => endDrawSession(true)); $('#a-session-cancel').addEventListener('click', () => endDrawSession(false));
-initAI({ getCaptions, setCaptions, usePalette: (c, n) => { usePalette(c, n); setTextSwatches(c); }, addTitle: (t) => { showTab('video'); addTitleText(t); }, setVideoLook: (id) => { showTab('video'); return setVideoLook(id); }, vector: () => { showTab('video'); return openVectorDialog(); } });
+initTools({ showTab });
+initPad();
+initAI({ showTab, getCaptions, setCaptions, usePalette: (c, n) => { usePalette(c, n); setTextSwatches(c); }, addTitle: (t) => { showTab('video'); addTitleText(t); }, setVideoLook: (id) => { showTab('video'); return setVideoLook(id); }, vector: () => { showTab('video'); return openVectorDialog(); } });
 $('#open-ai').addEventListener('click', openAI);
 $('#get-desktop').addEventListener('click', async (e) => {
   e.preventDefault();
@@ -279,4 +283,9 @@ firstRun().then(async () => {
   offerRecovery().catch((e) => console.warn(e));
 });
 // Development builds only: the automatic tests use the same module copies as the page.
-if (import.meta.env.DEV) window.__cd = { font: await import('./fonts.js'), anim: await import('./animator.js'), video: await import('./videoeditor.js'), video2: await import('./video2.js'), encode: await import('./encode.js'), storage: await import('./storage.js'), importer: await import('./importer.js'), audio: await import('./audio.js'), viewer: await import('./viewer3d.js'), math: await import('./mathscript.js') };
+if (import.meta.env.DEV) Promise.all(['fonts', 'animator', 'videoeditor', 'video2', 'encode', 'storage', 'importer', 'audio', 'viewer3d', 'mathscript', 'takes', 'pad', 'tools'].map((n) => import(`./${n}.js`).then((m) => [n, m]))).then((l) => (window.__cd = Object.fromEntries(l)));
+// The website can be installed and works offline. The apps don't need this: they carry their own files.
+if (import.meta.env.PROD && !isNative && !desktop && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Offline mode:', e)); let ask = null; const b = $('#install-web');
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; b.hidden = false; }); b.addEventListener('click', async () => { if (!ask) return; ask.prompt(); await ask.userChoice; ask = null; b.hidden = true; }); window.addEventListener('appinstalled', () => (b.hidden = true));
+}

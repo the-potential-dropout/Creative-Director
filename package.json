@@ -2,7 +2,7 @@
   "name": "creative-director",
   "version": "1.0.0",
   "private": true,
-  "description": "Creative Director by The Potential Dropout: animation, fonts, pixel art, colour palettes and video editing for web, Android and desktop.",
+  "description": "Creative Director by The Potential Dropout: animation, fonts, pixel art, colour palettes, maths, 3D and video editing for web, Android and desktop.",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
@@ -10,8 +10,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "android:sync": "vite build && cap sync android",
-    "desktop": "vite build && electron .",
-    "desktop:dist": "vite build && electron-builder --publish never"
+    "desktop": "node scripts/engine.mjs && vite build && electron .",
+    "desktop:dist": "node scripts/engine.mjs --all && vite build && electron-builder --publish never",
+    "engine": "node scripts/engine.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
@@ -95,7 +96,12 @@
       "icon": "build/icon.png",
       "category": "public.app-category.graphics-design",
       "identity": null,
-      "artifactName": "CreativeDirector-Mac-${arch}.${ext}"
+      "artifactName": "CreativeDirector-Mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Creative Director uses the camera only while you record a take.",
+        "NSMicrophoneUsageDescription": "Creative Director uses the microphone only while you record a take or a voice-over.",
+        "NSLocalNetworkUsageDescription": "Creative Director connects to your phone or tablet when you turn on the drawing pad."
+      }
     },
     "linux": {
       "target": [
@@ -111,6 +117,12 @@
       "artifactName": "CreativeDirector-Linux.${ext}"
     },
     "npmRebuild": false,
-    "nodeGypRebuild": false
+    "nodeGypRebuild": false,
+    "extraResources": [
+      {
+        "from": "engine/bin/${os}-${arch}",
+        "to": "engine"
+      }
+    ]
   }
 }

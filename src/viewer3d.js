@@ -391,3 +391,33 @@ async function sampleModel() {
   add('Left bearing', new T.TorusGeometry(0.62, 0.2, 20, 48), '#bf616a', -1, 0, 1.7); add('Right bearing', new T.TorusGeometry(0.42, 0.18, 20, 48), '#bf616a', 1.98, 0, 1.7);
   S.model.add(g); $('#m3-empty').hidden = true; collect(); arrange(); applyMaterials(); applyEdges(); fit();
 }
+
+// ---------------------------------------------------------------- filming from a list of moves (AI control and scripts)
+export const modelInfo = () => ({ parts: M.parts.length, names: M.parts.slice(0, 40).map((p) => p.name || 'part'), details: $('#m3-info').textContent });
+/** Open model files. Throws when they can't be read. */
+export async function openModel(files) {
+  const main = files.filter((f) => FORMATS[extOf(f.name)]); if (!main.length) throw new Error(`This 3D format can't be opened${NATIVE[extOf(files[0].name)] ? `: export it from ${NATIVE[extOf(files[0].name)]} as STEP first` : ''}.`);
+  await ensure(); clear(); for (const f of main) S.model.add(await parse(f, files)); $('#m3-empty').hidden = true; collect(); arrange(); applyMaterials(); applyEdges(); fit();
+}
+/** Films the open model and returns a video file with a transparent background. */
+export async function recordShots(shots, { w = 1920, h = 1080, material, color, shadow, edges } = {}) {
+  if (!S || !M.parts.length) throw new Error('No 3D model is open. Give its file path.'); if (!Array.isArray(shots) || !shots.length) throw new Error('List at least one camera move.');
+  const keep = { w: M.w, h: M.h }; M.w = w & ~1; M.h = h & ~1; if (material) M.mat = material; if (color) M.col = color; applyMaterials(); if (edges !== undefined) { M.edges = edges; applyEdges(); } if (shadow !== undefined) { M.shadow = shadow; S.ground.visible = shadow; }
+  S.camera.aspect = M.w / M.h; S.camera.updateProjectionMatrix(); select(null); const orbit = M.orbit.mode; view('iso'); M.orbit.mode = orbit; $('#m3-orbit').value = orbit; M.explode = 0; explode();
+  const out = [], R = 60; let t = 0; const ease = (u) => u * u * (3 - 2 * u), push = () => { const s = sample(t); s.mix = s.mix.map((m) => m + t); out.push(s); }, tween = (secs, fn) => { const n = Math.max(1, Math.round(secs * R)); let last = 0; for (let i = 1; i <= n; i++) { const u = ease(i / n); fn(u - last, u, i / n); last = u; t += 1 / R; push(); } };
+  const pan = (x, y) => { const f = V3(), rt = V3(), d = S.camera.position.distanceTo(S.ctl.target); S.camera.getWorldDirection(f); rt.crossVectors(f, S.camera.up).normalize(); const mv = rt.multiplyScalar(x * d * 0.35).add(V3(0, y * d * 0.35, 0)); S.camera.position.add(mv); S.ctl.target.add(mv); }; push();
+  for (const q of shots.slice(0, 40)) {
+    const secs = clamp(+(q.seconds ?? 4) || 4, 0.1, 120);
+    switch (q.move) {
+      case 'orbit': { const turns = +(q.turns ?? 1) || 1, nat = q.natural !== false, n = Math.max(1, Math.round(secs * R)), f = (Math.PI * 2) / Math.max(4, secs * 0.8); let lead = 0; for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, ramp = Math.min(1, Math.min(u, 1 - u) * n / R / 0.7); lead += ramp; } for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, ramp = Math.min(1, Math.min(u, 1 - u) * n / R / 0.7), p = i / R; swing(((turns * Math.PI * 2) / lead) * ramp, nat ? (-0.08 * f * Math.cos(p * f) * ramp) / R : 0, nat ? 1 + (0.018 * f * Math.cos(p * f * 0.5) * ramp) / R : 1); t += 1 / R; push(); } break; }
+      case 'explore': { const a = secs / 10; tween(2.2 * a, (d) => swing(1.1 * d, -0.35 * d)); tween(0.5 * a, () => {}); tween(1.8 * a, (d) => { swing(0.25 * d, 0.2 * d, Math.pow(0.72, d)); pan(0.3 * d, 0.1 * d); }); tween(0.6 * a, (d) => swing(0.06 * d, 0)); tween(1.9 * a, (d) => { swing(-0.9 * d, 0.3 * d); pan(-0.5 * d, -0.06 * d); }); tween(0.5 * a, () => {}); const p0 = S.ctl.target.clone(); tween(2.5 * a, (d, u) => { const was = S.ctl.target.clone(); S.ctl.target.copy(p0).multiplyScalar(1 - u); S.camera.position.add(S.ctl.target.clone().sub(was)); swing(-0.45 * d, -0.15 * d, Math.pow(1 / 0.72, d)); }); break; }
+      case 'zoom': { const k = clamp(+(q.amount ?? 1.8) || 1.8, 0.1, 10); tween(secs, (d) => swing(0, 0, Math.pow(1 / k, d))); break; }
+      case 'pan': { const x = clamp(+q.x || 0, -2, 2), y = clamp(+q.y || 0, -2, 2); tween(secs, (d) => pan(x * d, y * d)); break; }
+      case 'explode': { const a = M.explode, b = clamp(+(q.amount ?? 1), 0, 3); tween(secs, (_d, u) => { M.explode = a + (b - a) * u; explode(); }); break; }
+      case 'view': { const from = S.camera.position.clone(), tg = S.ctl.target.clone(), m = M.orbit.mode; view(q.view || 'iso'); M.orbit.mode = m; $('#m3-orbit').value = m; const to = S.camera.position.clone(), sa = new T.Spherical().setFromVector3(from.clone().sub(tg)), sb = new T.Spherical().setFromVector3(to); let dth = sb.theta - sa.theta; while (dth > Math.PI) dth -= Math.PI * 2; while (dth < -Math.PI) dth += Math.PI * 2; tween(secs, (_d, u) => { S.ctl.target.copy(tg).multiplyScalar(1 - u); const s = new T.Spherical(sa.radius + (sb.radius - sa.radius) * u, clamp(sa.phi + (sb.phi - sa.phi) * u, 0.02, Math.PI - 0.02), sa.theta + dth * u); S.camera.position.copy(S.ctl.target).add(V3().setFromSpherical(s)); S.camera.lookAt(S.ctl.target); }); break; }
+      case 'hold': tween(secs, () => {}); break; default: throw new Error(`Unknown camera move "${q.move}".`);
+    }
+  }
+  try { const r = await offline(out, ({ frame, duration }) => fastEncode({ pref: 'webm', alpha: true, targets: [{ w: M.w, h: M.h, fps: 30, bps: 14e6 * Math.max(0.6, (M.w * M.h) / 2073600), paint: clearPaint }], duration, frame })); if (!r || !r.blobs) throw new Error('This device can\'t make transparent video.'); return new File(r.blobs, `${(S.model.children[0]?.name || '3D model').replace(/\.[^.]+$/, '')} clip.webm`, { type: r.type }); }
+  finally { Object.assign(M, keep); M.explode = 0; explode(); layout(); }
+}

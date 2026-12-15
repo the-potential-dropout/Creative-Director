@@ -3,6 +3,7 @@
 import { $, toast, dialog, esc } from './ui.js';
 import { desktop } from './storage.js';
 import { LOOKS } from './grade.js';
+import { openAgent, connectPage } from './aiwork.js';
 
 let hooks = {};
 export function initAI(h) { hooks = h; }
@@ -20,6 +21,10 @@ const ACTIONS = [
 const jsonArray = (t) => { const m = /\[[\s\S]*\]/.exec(t); if (!m) throw new Error('The AI did not return a list.'); return JSON.parse(m[0]); };
 
 export async function openAI() {
+  const m = await dialog(`<h2>🤖 AI</h2><div class="send-list"><button class="btn" data-go="do"><strong>✨ Do it for me</strong>&nbsp;— an AI builds the whole video with this app's tools</button><button class="btn" data-go="ask"><strong>Quick help</strong>&nbsp;— titles, captions, palettes, looks, graphics</button><button class="btn" data-go="link"><strong>🔌 Connect AI apps</strong>&nbsp;— let Claude, Codex, Gemini and others control Creative Director</button></div>`, [{ label: 'Close', value: null }], { onOpen: (b, done) => b.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) done(g.dataset.go); }) });
+  if (m.value === 'do') { if (desktop) { hooks.showTab('video'); return openAgent(); } return connectPage(); } if (m.value === 'link') return connectPage(); if (m.value === 'ask') return quickAI();
+}
+async function quickAI() {
   if (!desktop) return dialog(`<h2>AI Assistant</h2><p>The AI Assistant is part of the <strong>desktop app</strong>, which can connect to AI models running on your computer (Ollama, LM Studio) or to the Claude Code, Codex and Gemini command-line tools you have installed.</p>`);
   toast('Looking for AI on this computer…');
   let providers = [];

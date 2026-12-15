@@ -39,7 +39,8 @@ Object.assign(V, { name: 'Untitled video', saved: false, dirty: false, audios: [
   frame: { x: 0, y: 0, s: 1, r: 0, crop: 'none', round: 0, border: 0, borderColor: '#ffffff' } });
 /** Lets the companion modules (saving, kits, AI control…) work on the same project. */
 export const VE = { V, extra: {}, onChange: null };
-let cv, cx, getAnim = null, getDesignedFont = null, audioCtx = null, recDest = null, raf = 0, lastTs = 0, uid = 1, onFrame = null;
+let cv, cx, getAnim = null, getDesignedFont = null, audioCtx = null, recDest = null, raf = 0, lastTs = 0, onFrame = null;
+const newId = () => Math.random().toString(36).slice(2, 9);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return `${m}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
 const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
@@ -133,7 +134,7 @@ async function listenForSpeech() { // loudness of everything except the music, f
   V._speech = speechCurve(await Promise.all(parts.map(async ({ c, start }) => ({ env: await envelopeOf(c.file), start, len: len(c), map: (t) => mediaAt(c, t) }))), total()); return V._speech;
 }
 function newItem(kind, name, extra) {
-  return { id: uid++, kind, name, in: 0, volume: 1, muted: kind !== 'video', fit: 'cover', speed: 1, curve: CURVES.constant.pts.map((p) => p.slice()), curveId: 'constant',
+  return { id: newId(), kind, name, in: 0, volume: 1, muted: kind !== 'video', fit: 'cover', speed: 1, curve: CURVES.constant.pts.map((p) => p.slice()), curveId: 'constant',
     keepPitch: true, fadeIn: 0, fadeOut: 0, cut: newCut(), focus: newFocus(), file: null, grade: newGrade(), trans: { type: 'cut', dur: 0.6 }, base: { ...T0 }, keys: [], start: 0, blend: 'source-over', ...extra };
 }
 export async function mediaFromFile(f) {
@@ -161,7 +162,7 @@ async function captureEnd(it, now = false) {
   if (!now) { it.endFrame = null; const i = V.clips.indexOf(it), nx = V.clips[i + 1]; if (i >= 0 && (!nx || nx.trans.type === 'cut')) return; }
   const src = it.el; src._cap = (src._cap || Promise.resolve()).then(async () => {
     try {
-      if (!src._capEl) { src._capEl = document.createElement('video'); src._capEl.src = it.url; src._capEl.muted = true; src._capEl.preload = 'auto'; await new Promise((ok, no) => { src._capEl.onloadeddata = ok; src._capEl.onerror = no; }); }
+      if (!src._capEl) { src._capEl = document.createElement('video'); src._capEl.src = it.file ? URL.createObjectURL(it.file) : it.url; src._capEl.muted = true; src._capEl.preload = 'auto'; await new Promise((ok, no) => { src._capEl.onloadeddata = ok; src._capEl.onerror = no; }); }
       const v = src._capEl; await new Promise((ok) => { v.onseeked = ok; v.currentTime = want; setTimeout(ok, 2500); });
       const c = document.createElement('canvas'); c.width = v.videoWidth || 2; c.height = v.videoHeight || 2; c.getContext('2d').drawImage(v, 0, 0); it.endFrame = c; it._endAt = want;
     } catch { /* the transition starts from black */ }
@@ -744,7 +745,7 @@ async function act(a, btn) {
     }
     case 'loadfont': {
       const f = await pickFile('.otf,.ttf,.woff,.woff2,font/otf,font/ttf,font/woff,font/woff2'); if (!f) return;
-      try { const fam = 'VE-' + (uid++); const ff = new FontFace(fam, await f.arrayBuffer()); await ff.load(); document.fonts.add(ff); V.customFonts.push({ css: fam, label: f.name.replace(/\.\w+$/, ''), buf: await f.arrayBuffer() }); refreshFonts(); toast('Font loaded: pick it from the font lists.'); }
+      try { const fam = 'VE-' + newId(); const ff = new FontFace(fam, await f.arrayBuffer()); await ff.load(); document.fonts.add(ff); V.customFonts.push({ css: fam, label: f.name.replace(/\.\w+$/, ''), buf: await f.arrayBuffer() }); refreshFonts(); toast('Font loaded: pick it from the font lists.'); }
       catch { toast('Could not load that font file.'); }
       return;
     }
@@ -755,7 +756,7 @@ async function act(a, btn) {
     case 'split': {
       const L = locate(V.t); if (!L) return; const c = V.clips[L.i], at = mediaAt(c, L.local);
       if (at - c.in < 0.1 || c.out - at < 0.1) return toast('Move the playhead inside a clip to split it.');
-      const copy = { ...c, id: uid++, in: at, gain: null, _map: null, _capEl: null, keys: [], trans: { type: 'cut', dur: 0.6 }, endFrame: null, ...copyParts(c), fadeIn: 0 };
+      const copy = { ...c, id: newId(), in: at, gain: null, _map: null, _capEl: null, keys: [], trans: { type: 'cut', dur: 0.6 }, endFrame: null, ...copyParts(c), fadeIn: 0 };
       c.fadeOut = 0; c.out = at; c._map = null; captureEnd(c); captureEnd(copy); V.clips.splice(L.i + 1, 0, copy); V.sel = { type: 'clip', i: L.i + 1 }; renderTracks(); syncPanel(); return toast('Clip split');
     }
     case 'delitem': {
@@ -764,7 +765,7 @@ async function act(a, btn) {
     }
     case 'dupitem': {
       if (!it) return; const list = listOf(V.sel.type);
-      const copy = { ...it, id: uid++, gain: null, _map: null, _capEl: null, keys: it.keys.map((k) => ({ ...k })), ...copyParts(it), _mc: null };
+      const copy = { ...it, id: newId(), gain: null, _map: null, _capEl: null, keys: it.keys.map((k) => ({ ...k })), ...copyParts(it), _mc: null };
       if (sounding(it) && V.sel.type !== 'clip') copy.el = (await openMedia(it.file, it.kind)).el; if (it.math) copy.math = structuredClone(it.math);
       list.splice(V.sel.i + 1, 0, copy); renderTracks(); return;
     }
