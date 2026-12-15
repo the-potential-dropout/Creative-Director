@@ -1,10 +1,15 @@
 package com.thepotentialdropout.creativedirector;
 
+import android.os.Build;
+
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -21,7 +26,7 @@ import java.util.concurrent.Executors;
  * Everything sent through it is already encrypted by the web side (see src/pad.js), and it only connects to the
  * address the person typed or scanned.
  */
-@CapacitorPlugin(name = "PadLink")
+@CapacitorPlugin(name = "PadLink", permissions = { @Permission(alias = "network", strings = { "android.permission.ACCESS_LOCAL_NETWORK" }) })
 public class PadLinkPlugin extends Plugin {
     private static final int MAX_LINE = 12_000_000;
     private final ExecutorService out = Executors.newSingleThreadExecutor();
@@ -32,6 +37,18 @@ public class PadLinkPlugin extends Plugin {
         final String host = call.getString("host");
         final Integer port = call.getInt("port");
         if (host == null || port == null || port < 1 || port > 65535) { call.reject("Bad address"); return; }
+        // Android 17 and newer ask before an app may talk to other devices on the same network
+        if (Build.VERSION.SDK_INT >= 37 && getPermissionState("network") != PermissionState.GRANTED) { requestPermissionForAlias("network", call, "networkAnswer"); return; }
+        open(call, host, port);
+    }
+
+    @PermissionCallback
+    private void networkAnswer(PluginCall call) {
+        if (getPermissionState("network") != PermissionState.GRANTED) { call.reject("Permission refused", "NETWORK_DENIED"); return; }
+        open(call, call.getString("host"), call.getInt("port"));
+    }
+
+    private void open(PluginCall call, String host, int port) {
         shut(socket);
         new Thread(() -> {
             Socket s = new Socket();

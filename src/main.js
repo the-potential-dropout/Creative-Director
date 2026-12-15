@@ -24,7 +24,7 @@ export const REPO = 'the-potential-dropout/Creative-Director';
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const APK_URL = `https://github.com/${REPO}/releases/latest/download/CreativeDirector.apk`;
 const PATREON = 'https://www.patreon.com/cw/ThePotentialDropout';
-const TERMS_VERSION = '2026-12-14b';
+const TERMS_VERSION = '2026-12-15';
 const VERSION = __APP_VERSION__, BUILD = __APP_BUILD__;
 
 if (isNative) document.body.classList.add('native');
@@ -187,7 +187,7 @@ async function firstRun() {
   try { ok = localStorage.getItem('cd-terms'); } catch { /* ignore */ }
   if (ok === TERMS_VERSION) return;
   const r = await dialog(`<h2>Welcome to Creative Director</h2>
-    <p>Draw frame-by-frame animations, design your own fonts, and make pixel art and colour palettes${isNative ? ', saved right on this device' : ''}.</p>
+    <p>Draw frame-by-frame animations, design your own fonts, make pixel art and colour palettes, film 3D models, animate maths, and edit videos${isNative ? ', saved right on this device' : ''}.</p>
     <p>Creative Director is <strong>free for personal and other noncommercial use</strong>. Commercial use needs a license from The Potential Dropout.</p>
     <p>Before you start, please read and accept the <a href="#" data-l="terms">Terms of Use</a>, <a href="#" data-l="privacy">Privacy notice</a> and
     <a href="#" data-l="disclaimer">Disclaimers</a>. In short: the app is provided as-is with no warranty, you're responsible for what you create and for keeping backups,
@@ -264,7 +264,7 @@ $('#get-desktop').addEventListener('click', async (e) => {
   e.preventDefault();
   const base = `https://github.com/${REPO}/releases/latest/download/`;
   const r = await dialog(`<h2>Get the desktop app</h2>
-    <p>The desktop app saves straight into <strong>Documents\\Creative Director</strong>, puts exports in <strong>Downloads\\Creative Director</strong>, works offline, and includes the <strong>AI Assistant</strong> for local models (Ollama, LM Studio) and Claude Code, Codex and Gemini.</p>
+    <p>The desktop app saves straight into <strong>Documents\\Creative Director</strong>, puts exports in <strong>Downloads\\Creative Director</strong>, works offline, keeps video projects on any drive, uses a fast native engine, and can be run by AI (Claude, Codex, Gemini and local models). Your Android phone or tablet can be its drawing pad.</p>
     <div class="send-list">
       <a class="btn" href="${base}CreativeDirector-Windows-Setup.exe">⬇ Windows (installer)</a>
       <a class="btn" href="${base}CreativeDirector-Mac-arm64.dmg">⬇ Mac (Apple silicon)</a>
@@ -287,5 +287,5 @@ if (import.meta.env.DEV) Promise.all(['fonts', 'animator', 'videoeditor', 'video
 // The website can be installed and works offline. The apps don't need this: they carry their own files.
 if (import.meta.env.PROD && !isNative && !desktop && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Offline mode:', e)); let ask = null; const b = $('#install-web');
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; b.hidden = false; }); b.addEventListener('click', async () => { if (!ask) return; ask.prompt(); await ask.userChoice; ask = null; b.hidden = true; }); window.addEventListener('appinstalled', () => (b.hidden = true));
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; b.hidden = false; }); b.addEventListener('click', async () => { if (!ask) return; ask.prompt(); await ask.userChoice; ask = null; b.hidden = true; }); const keep = () => navigator.serviceWorker.ready.then((r) => r.active?.postMessage('keep-everything')); window.addEventListener('appinstalled', () => { b.hidden = true; keep(); }); if (matchMedia('(display-mode: standalone)').matches) keep();
 }

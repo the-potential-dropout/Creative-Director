@@ -1,12 +1,12 @@
 # Creative Director: Accessibility statement
 
-**Effective:** December 14, 2026 · **Version:** 1
+**Effective:** December 15, 2026 · **Version:** 2
 
 We want Creative Director to be usable by as many people as possible. We aim to follow the **Web Content Accessibility Guidelines (WCAG) 2.2, level AA**, where that's possible for a drawing tool. Creative Director **partially conforms**: some parts aren't fully accessible yet, and drawing itself is a visual, pointer-based activity.
 
 ## What we've done
 
-- **Keyboard:** every button and control can be reached with the keyboard, with a visible focus outline. There's a "Skip to the editor" link, and shortcuts for tools (B, P, E, F, G, S, A, L, R, O, I, H), frames (← →, N, Ctrl+D, Ctrl+C, Ctrl+V), playback (Enter), undo/redo (Ctrl+Z / Ctrl+Y) and saving (Ctrl+S).
+- **Keyboard:** every button and control can be reached with the keyboard, with a visible focus outline. There's a "Skip to the editor" link, and shortcuts for tools (B, P, E, F, G, S, A, L, R, O, I, H), frames (← →, N, Ctrl+D, Ctrl+C, Ctrl+V), playback (Enter), undo/redo (Ctrl+Z / Ctrl+Y) and saving (Ctrl+S). In the Video tab: Space plays, S splits, Delete removes, ← → move a frame (Shift for a second), + and − zoom the timeline, and Ctrl+Z / Ctrl+Y undo and redo. The 3D view moves with the arrow keys and W A S D.
 - **Screen readers:** controls have text labels, tabs and lists use standard roles, and status messages are announced.
 - **Touch and stylus:** large touch targets, pinch to zoom, pen pressure, and a "Pen only" mode that ignores your palm.
 - **Layouts for phones, tablets and desktops**, in portrait and landscape.
@@ -17,6 +17,8 @@ We want Creative Director to be usable by as many people as possible. We aim to 
 
 - The drawing canvas and glyph editor are images, so screen readers can't describe what you've drawn.
 - Drawing, editing points and drawing glyph outlines need a pointer (mouse, touch or stylus). There's no keyboard-only way to draw.
+- Moving and trimming clips by dragging has a keyboard alternative: select the clip and type its times in the side panel. Reordering main-track clips has buttons.
+- Maths overlays, 3D views and drawings in a video are pictures, so describe them in your voice-over, captions or description.
 - Color pickers rely on the browser's or Android's built-in picker, whose accessibility varies.
 - Some contrast in the canvas guides and onion skin is intentionally faint.
 - Exported GIFs and videos don't include captions or text alternatives automatically. Use text overlays in the Video tab, and add captions or alt text yourself when you publish.

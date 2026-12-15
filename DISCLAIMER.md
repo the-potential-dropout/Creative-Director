@@ -1,6 +1,6 @@
 # Creative Director: Disclaimers
 
-**Effective:** December 14, 2026 · **Version:** 1
+**Effective:** December 15, 2026 · **Version:** 2
 
 These disclaimers are part of the [Terms of Use](TERMS.md).
 
@@ -27,6 +27,14 @@ Creative Director helps you follow font licenses (for example, it carries over t
 ## Automatic captions and AI
 
 Automatic captions and AI suggestions can be inaccurate, incomplete or offensive, and can infringe others' rights. Always review them before you publish. They're not professional advice of any kind.
+
+## AI control
+
+If you connect an AI app, it can operate Creative Director for you. It can misunderstand you, make mistakes, or be misled by text inside the files it reads. Don't give it access to anything you wouldn't hand to a stranger, watch what it does, and check the result before you use or publish it. You're responsible for what it does with the access you give it.
+
+## Maths, physics, 3D and CAD
+
+Formulas, derivations, graphs, diagrams and 3D views are illustrations. They can be wrong or inaccurate, and converting a CAD file can change or drop details. Never use them for engineering, manufacturing, construction, safety, medical or financial decisions.
 
 ## Film-style colour looks
 

@@ -1,6 +1,6 @@
 # Creative Director: Terms of Use
 
-**Effective:** December 14, 2026 · **Version:** 1
+**Effective:** December 15, 2026 · **Version:** 2
 
 These terms apply to Creative Director: the website, the Android app (APK), the desktop apps (Windows, Mac and Linux), its source code and its releases ("Creative Director", "the app"), made by The Potential Dropout ("we", "us", "our"). By using Creative Director, downloading it or installing it, you agree to these terms, our [Privacy notice](PRIVACY.md) and our [Disclaimers](DISCLAIMER.md). If you don't agree, don't use Creative Director.
 
@@ -40,14 +40,25 @@ You must not use Creative Director to create or share content that:
 
 ### 4a. Pictures, videos, music and other media you bring in
 
-The Pixel Art, Colors and Video tools work on images, videos and audio that you choose. You're responsible for having the rights to use, edit and publish them, including **music**, film clips, photos of people, artwork, logos and characters. Pixelating, recolouring, tracing or adding text to someone else's work doesn't make it yours. Platforms such as YouTube, TikTok and Instagram may block or remove content that uses material you don't have rights to. Get consent before publishing images or videos of identifiable people.
+The Pixel Art, Colors, Video, 3D and Math tools work on images, videos, audio, 3D models and CAD files that you choose. CAD files can contain confidential designs, so make sure you're allowed to show them. You're responsible for having the rights to use, edit and publish them, including **music**, film clips, photos of people, artwork, logos and characters. Pixelating, recolouring, tracing or adding text to someone else's work doesn't make it yours. Platforms such as YouTube, TikTok and Instagram may block or remove content that uses material you don't have rights to. Get consent before publishing images or videos of identifiable people.
 
-### 4b. Captions, colour looks and AI features
+### 4b. Captions, maths, colour looks and AI features
 
 - **Captions** are made on your device by open-source speech-recognition models (Whisper) that you choose to download. Automatic captions can be wrong, miss words or mis-time them. Check them before publishing, especially for accessibility, legal, medical or safety content. You're responsible for the captions you publish.
 - **Colour looks** named after film styles or filmmakers (for example "Scorsese-style" or "John Wick-style") are original colour grades made for Creative Director that approximate a well-known visual style. They are not official, licensed, approved or endorsed by those filmmakers, studios or rights holders, and they don't contain any material from their works. Names are used only to describe a style.
+- **Maths, physics and diagrams**, whether you write them or an AI does, are not checked for correctness. 3D and CAD views are for illustration only. Don't use either for engineering, manufacturing, safety, medical or financial decisions.
+- **Background removal and focus effects** are automatic and can make mistakes.
 - **LUT files you import** are your responsibility. Follow their licenses.
-- **AI Assistant (desktop app):** it sends your prompt to the AI you choose. Local models (Ollama, LM Studio) run on your computer. Claude Code, Codex CLI and Gemini CLI are third-party products that send prompts to their companies' online services under **their** terms and privacy policies, and may cost money on your account with them. You must have your own accounts and follow those terms. AI output can be wrong, biased or infringing. Review it before you use it. We aren't responsible for AI output or for third-party AI services.
+- **AI control (desktop app, off until you turn it on):** you can let AI apps and scripts on your computer operate Creative Director. They can open the files you point them to, change your project, save projects and export files. You choose which AI to connect and what to ask it, and **you're responsible for what it does on your behalf**, including anything it makes, overwrites in your project or costs you. Watch what it does, keep backups, review the result before you publish it, and turn AI control off when you don't need it. Keep the private key secret.
+- **AI services:** Creative Director sends your request to the AI you choose, and with "Do it for me" also project details and preview pictures. Local models (Ollama, LM Studio) run on your computer. Claude Code, Codex CLI, Gemini CLI and the Claude, OpenAI and Gemini APIs are third-party products that send data to their companies' online services under **their** terms and privacy policies, and may cost money on your account with them. You must have your own accounts and follow those terms. AI output can be wrong, biased or infringing. Review it before you use it. We aren't responsible for AI output or for third-party AI services.
+
+### 4c. Recording people
+
+Camera, microphone and screen recording start only when you start them, after your device asks for permission. You're responsible for telling people they're being recorded, getting the consent the law requires where you are, and not recording in places or situations where it's not allowed.
+
+### 4d. The video converter and FFmpeg
+
+Some formats need FFmpeg, a separate open-source program that isn't part of Creative Director. The desktop app uses the copy installed on your computer, if there is one. The website and apps can download a version of it when you agree to. Audio and video formats may be covered by patents in some countries; you're responsible for any license you need for your use.
 
 ## 5. Your files, saving and backups
 
@@ -56,6 +67,8 @@ The Pixel Art, Colors and Video tools work on images, videos and audio that you 
 - Folders you choose stay under your control. Moving, renaming or deleting them, removing a microSD card, or taking away the app's permission can make projects unavailable.
 - **Exports** (videos, GIFs, images, fonts and other files) are saved to your **Downloads** folder.
 - Uninstalling the app, resetting your device or storage problems can delete files.
+- **Video projects** may point to media files where they already are, including on an external drive. If the drive is disconnected or files are moved or deleted, those parts go missing until you reconnect them. "Copy everything next to the project" keeps them together.
+- Don't unplug a drive while something is being saved or exported.
 - **Keep backups of anything you care about.** We aren't responsible for lost, corrupted or deleted files, projects or exports, for any reason, including bugs, updates, browser, device or storage-card behaviour.
 
 ## 6. The Android app (APK)
@@ -70,6 +83,10 @@ The Pixel Art, Colors and Video tools work on images, videos and audio that you 
 - The desktop apps are downloaded from our GitHub releases page and are not yet code-signed. Your operating system may warn you before running them. You install them at your own risk.
 - The desktop app saves projects in `Documents/Creative Director` (or another folder you choose) and exports to `Downloads/Creative Director`.
 
+### 6b. Drawing pad
+
+The desktop app can accept a connection from your phone or tablet on your local network. It's off until you turn it on, encrypted, and protected by a code. Only turn it on in networks you trust, and turn it off when you're done.
+
 ## 7. Health and safety: flashing images
 
 Animations and videos can contain flashing lights, rapid flicker and high-contrast patterns that can trigger **seizures in people with photosensitive epilepsy** and discomfort in others. Playback and exported files show exactly what you draw. When you share animations, avoid flashing more than three times a second and add warnings where appropriate. If you or anyone watching feels dizzy, has altered vision, twitching, or loses awareness, stop immediately and get medical help. Take regular breaks from drawing to avoid eye strain and repetitive strain injuries.
@@ -81,17 +98,17 @@ The **Donate** button links to The Potential Dropout's page on **Patreon**, a se
 ## 9. Third-party services and trademarks
 
 - The website is hosted on **GitHub Pages**, and releases are hosted on **GitHub**. Links may take you to GitHub, Patreon or other sites that we don't control and aren't responsible for.
-- Claude and Claude Code (Anthropic), Codex (OpenAI), Gemini (Google), Ollama, LM Studio, Whisper, Hugging Face, Windows, macOS, Linux, YouTube, TikTok, Instagram, Facebook, Snapchat, Pinterest, LinkedIn, X, Twitch, and the names of filmmakers and films mentioned in colour-look descriptions belong to their respective owners. Creative Director isn't affiliated with or endorsed by any of them.
+- Claude and Claude Code (Anthropic), Codex (OpenAI), Gemini (Google), Ollama, LM Studio, Whisper, Hugging Face, Windows, macOS, Linux, YouTube, TikTok, Instagram, Facebook, Snapchat, Pinterest, LinkedIn, X, Twitch, and FFmpeg, SolidWorks, Inventor, Fusion, CATIA, NX, Creo, Solid Edge, Parasolid, ACIS, AutoCAD, and the names of filmmakers and films mentioned in colour-look descriptions belong to their respective owners. Creative Director isn't affiliated with or endorsed by any of them.
 - Android, Google Play, Samsung, Galaxy, S Pen, Adobe, Premiere Pro, After Effects, DaVinci Resolve, Final Cut Pro, CapCut, Canva, Figma and other names are trademarks of their owners. We mention them only to describe compatibility. Creative Director isn't affiliated with, sponsored by or endorsed by any of them.
 - "The Potential Dropout", "Creative Director" and their logos are our names and marks. The software license doesn't give you any right to use them, except to say truthfully that your work was made with Creative Director. Don't use them in a way that suggests we endorse you or your product.
 
 ## 10. No warranty
 
-DROPOUT STUDIO IS PROVIDED "AS IS" AND "AS AVAILABLE", WITH ALL FAULTS AND WITHOUT WARRANTIES OF ANY KIND, EXPRESS, IMPLIED OR STATUTORY. TO THE MAXIMUM EXTENT PERMITTED BY LAW, WE DISCLAIM ALL WARRANTIES, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, ACCURACY, COMPATIBILITY, SECURITY, AVAILABILITY, AND THAT THE APP WILL BE UNINTERRUPTED, ERROR-FREE OR FREE OF HARMFUL COMPONENTS, OR THAT ANY FILE IT PRODUCES WILL WORK IN ANY OTHER APP.
+CREATIVE DIRECTOR IS PROVIDED "AS IS" AND "AS AVAILABLE", WITH ALL FAULTS AND WITHOUT WARRANTIES OF ANY KIND, EXPRESS, IMPLIED OR STATUTORY. TO THE MAXIMUM EXTENT PERMITTED BY LAW, WE DISCLAIM ALL WARRANTIES, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, ACCURACY, COMPATIBILITY, SECURITY, AVAILABILITY, AND THAT THE APP WILL BE UNINTERRUPTED, ERROR-FREE OR FREE OF HARMFUL COMPONENTS, OR THAT ANY FILE IT PRODUCES WILL WORK IN ANY OTHER APP.
 
 ## 11. Limitation of liability
 
-TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE POTENTIAL DROPOUT AND ITS OWNERS, CONTRIBUTORS AND AFFILIATES ARE NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, FILES, WORK, PROFITS, REVENUE, BUSINESS, OPPORTUNITY OR GOODWILL, ARISING FROM OR RELATED TO DROPOUT STUDIO, YOUR CONTENT, FONTS OR FILES YOU EXPORT, THIRD-PARTY SERVICES, OR THESE TERMS, UNDER ANY LEGAL THEORY (CONTRACT, TORT INCLUDING NEGLIGENCE, PRODUCT LIABILITY OR OTHERWISE), EVEN IF WE WERE TOLD SUCH DAMAGE WAS POSSIBLE. OUR TOTAL LIABILITY FOR ALL CLAIMS IS LIMITED TO THE AMOUNT YOU PAID US FOR DROPOUT STUDIO IN THE 12 MONTHS BEFORE THE CLAIM. FOR THE FREE VERSION, THAT AMOUNT IS ZERO. DONATIONS ARE GIFTS AND ARE NOT PAYMENTS FOR DROPOUT STUDIO.
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE POTENTIAL DROPOUT AND ITS OWNERS, CONTRIBUTORS AND AFFILIATES ARE NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, FILES, WORK, PROFITS, REVENUE, BUSINESS, OPPORTUNITY OR GOODWILL, ARISING FROM OR RELATED TO CREATIVE DIRECTOR, YOUR CONTENT, FONTS OR FILES YOU EXPORT, THIRD-PARTY SERVICES, OR THESE TERMS, UNDER ANY LEGAL THEORY (CONTRACT, TORT INCLUDING NEGLIGENCE, PRODUCT LIABILITY OR OTHERWISE), EVEN IF WE WERE TOLD SUCH DAMAGE WAS POSSIBLE. OUR TOTAL LIABILITY FOR ALL CLAIMS IS LIMITED TO THE AMOUNT YOU PAID US FOR CREATIVE DIRECTOR IN THE 12 MONTHS BEFORE THE CLAIM. FOR THE FREE VERSION, THAT AMOUNT IS ZERO. DONATIONS ARE GIFTS AND ARE NOT PAYMENTS FOR CREATIVE DIRECTOR.
 
 Some places don't allow some of these exclusions or limits. There, they apply only as far as the law allows. Nothing in these terms limits liability that can't be limited by law, or rights you have as a consumer that can't be waived.
 

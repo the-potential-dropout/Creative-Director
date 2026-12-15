@@ -1,6 +1,9 @@
 // Keeps the website working offline. Pages come from the network first; unchanged files come from this device.
 const CACHE = 'creative-director-' + '__VERSION__', FILES = [/* FILES */];
-self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
+// Visitors get the main app. The larger maths and 3D engines are kept after their first use, or all at once when someone installs the app.
+const EXTRA = /^\.\/(mathjax|cad|seg)\//;
+self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.filter((f) => !EXTRA.test(f)))).then(() => self.skipWaiting())));
+self.addEventListener('message', (e) => { if (e.data === 'keep-everything') e.waitUntil(caches.open(CACHE).then(async (c) => { for (const f of FILES) if (!(await c.match(f))) await c.add(f).catch(() => {}); })); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith('creative-director-') && n !== CACHE).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);

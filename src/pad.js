@@ -28,7 +28,7 @@ const Tcp = registerPlugin('PadLink');
 async function nativeIo(host, port) {
   const io = { write: (l) => Tcp.write({ line: l }).catch(() => io.close()), close: () => Tcp.close().catch(() => {}), onLine: null, onClose: null }, subs = [await Tcp.addListener('line', (e) => io.onLine && io.onLine(e.line)), await Tcp.addListener('closed', () => { subs.forEach((s) => s.remove()); io.onClose && io.onClose(); })];
   // hold early lines until the link is listening
-  const early = []; io.onLine = (l) => early.push(l); try { await Tcp.connect({ host, port }); } catch { subs.forEach((s) => s.remove()); throw new Error('Couldn\'t reach the computer. Both devices need to be on the same Wi-Fi, and the computer\'s firewall has to allow Creative Director.'); }
+  const early = []; io.onLine = (l) => early.push(l); try { await Tcp.connect({ host, port }); } catch (e) { subs.forEach((s) => s.remove()); if (e.code === 'NETWORK_DENIED') throw new Error('Creative Director needs permission to find devices on your network. Allow it in this device\'s app settings, then try again.'); throw new Error('Couldn\'t reach the computer. Both devices need to be on the same Wi-Fi, and the computer\'s firewall has to allow Creative Director.'); }
   setTimeout(() => { const f = io.onLine; early.splice(0).forEach((l) => f(l)); }); return io;
 }
 export async function padDialog(prefill = {}) {

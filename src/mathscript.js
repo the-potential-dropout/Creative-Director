@@ -17,9 +17,10 @@ const frames = new Map();
 function engine(font) {
   if (!frames.has(font)) frames.set(font, new Promise((res, rej) => {
     const f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1; f.title = 'Math engine'; f.style.cssText = 'position:fixed;left:-6000px;top:0;width:5000px;height:3000px;border:0;visibility:hidden';
-    const base = new URL('./mathjax/', document.baseURI).href; document.body.appendChild(f);
-    const w = f.contentWindow, d = f.contentDocument; d.open(); d.write('<!DOCTYPE html><html><body style="margin:0"></body></html>'); d.close();
+    const base = new URL('./mathjax/', document.baseURI).href;
     const bad = (m) => { frames.delete(font); f.remove(); rej(new Error(m)); }, timer = setTimeout(() => bad('The math engine took too long to start.'), 45000);
+    // A real page of this site, so the offline copy is used when there is no connection
+    f.src = new URL('./math.html', document.baseURI).href; f.onload = () => { f.onload = null; const w = f.contentWindow, d = f.contentDocument;
     // The settings must be created inside the frame, or the engine ignores them and looks for fonts online.
     const exts = ['physics', 'mhchem', 'cancel', 'mathtools', 'units', 'upgreek', 'braket', 'bbox', 'enclose'], cfg = {
       loader: { paths: { mathjax: base.replace(/\/$/, ''), fonts: base + 'fonts' }, load: exts.map((e) => '[tex]/' + e) }, tex: { packages: { '[+]': exts } },
@@ -28,7 +29,8 @@ function engine(font) {
     };
     const c = d.createElement('script'); c.textContent = `MathJax = ${JSON.stringify(cfg)}; MathJax.tex.formatError = (j, e) => { throw e; };`; d.head.appendChild(c);
     const s = d.createElement('script'); s.src = base + 'tex-svg-nofont.js'; s.onerror = () => bad('The math engine could not be loaded.');
-    s.onload = () => w.MathJax.startup.promise.then(() => { clearTimeout(timer); res({ w, d }); }, (e) => bad(String(e.message || e))); d.head.appendChild(s);
+    s.onload = () => w.MathJax.startup.promise.then(() => { clearTimeout(timer); res({ w, d }); }, (e) => bad(String(e.message || e))); d.head.appendChild(s); };
+    document.body.appendChild(f);
   }));
   return frames.get(font);
 }
