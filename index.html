@@ -300,6 +300,13 @@
             <button class="btn" data-f="bake">Apply to all glyphs</button>
           </div>
 
+          <h3>Kerning (space between two letters)</h3>
+          <div class="grid2"><label class="field">Pair <input type="text" id="f-kpair" maxlength="4" value="AV" /></label><label class="field">Space <input type="number" id="f-knum" min="-300" max="300" step="5" /></label></div>
+          <canvas id="f-kcv" width="560" height="220" class="kern-cv" aria-label="The two letters at their current spacing"></canvas>
+          <input type="range" id="f-kval" min="-300" max="300" step="5" value="0" aria-label="Space between the pair" />
+          <div class="btn-row"><button class="btn" data-f="autokern">✨ Auto-kern</button><button class="btn" data-f="clearkern">Clear all</button></div>
+          <div class="kern-list" id="f-klist" aria-label="Kerned pairs"></div>
+
           <h3>Font details</h3>
           <label class="row col">Family name <input type="text" id="f-family" maxlength="40" /></label>
           <label class="row col">Designer <input type="text" id="f-designer" maxlength="80" placeholder="Your name or studio" /></label>

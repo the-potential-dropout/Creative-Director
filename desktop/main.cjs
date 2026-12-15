@@ -4,14 +4,20 @@
 // - Exports go straight into Downloads/Creative Director.
 // - Optional AI assistant: local models (Ollama, LM Studio) or the Claude Code, Codex and Gemini command-line tools
 //   installed on this computer. Prompts are passed on standard input, never through a shell command line.
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, session } = require('electron');
+// - Heavy work runs in the native engine (engine.cjs). Files are used where they are, on any drive (files.cjs).
+// - Off until turned on: control by AI apps (control.cjs) and a phone or tablet as drawing pad (pad.cjs).
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, session, safeStorage, systemPreferences } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const engine = require('./engine.cjs'), files = require('./files.cjs'), agent = require('./agent.cjs');
+const { create: createControl } = require('./control.cjs'), { create: createPad } = require('./pad.cjs');
+
+if (process.env.CD_PROFILE) app.setPath('userData', process.env.CD_PROFILE); // a separate profile, used by the automatic tests
 
 const DIST = path.join(__dirname, '..', 'dist');
-const SUBS = ['Animations', 'Fonts', 'Palettes', 'Looks'];
+const SUBS = ['Animations', 'Fonts', 'Palettes', 'Looks', 'Videos', 'Brand Kits', 'Math'];
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
 const writeSettings = (s) => { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2)); };
@@ -24,14 +30,19 @@ const safeSub = (s) => { if (!SUBS.includes(s)) throw new Error('Invalid folder'
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
 let win;
+const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
+if (!process.env.CD_PROFILE && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 900, minHeight: 600, backgroundColor: '#14121a', title: 'Creative Director',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
   });
   win.removeMenu();
   win.loadURL('app://local/index.html');
+  win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) control.reload(); });
+  win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url) || url.startsWith('mailto:')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
 }
@@ -51,13 +62,81 @@ app.whenReady().then(() => {
     while (fs.existsSync(target)) { const ext = path.extname(name); target = path.join(dir, `${path.basename(name, ext)} (${i++})${ext}`); }
     item.setSavePath(target);
   });
-  // Allow clipboard/fullscreen only; deny other permissions (camera, mic, location, notifications…).
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(['clipboard-sanitized-write', 'clipboard-read', 'fullscreen'].includes(perm)));
+  // Clipboard and full screen are allowed. The camera and microphone are asked for, the first time they're used. Everything else is refused.
+  const simple = ['clipboard-sanitized-write', 'clipboard-read', 'fullscreen'], ours = (u) => String(u || '').startsWith('app://local');
+  session.defaultSession.setPermissionCheckHandler((_wc, perm, origin) => simple.includes(perm) || (perm === 'media' && ours(origin)));
+  session.defaultSession.setPermissionRequestHandler(async (wc, perm, cb, d) => {
+    if (simple.includes(perm)) return cb(true); if (perm !== 'media' || !ours(wc.getURL())) return cb(false);
+    const need = (d.mediaTypes || []).map((t) => (t === 'video' ? 'camera' : 'microphone')), allowed = readSettings().devices || []; if (!need.length) return cb(false);
+    if (!need.every((n) => allowed.includes(n))) {
+      const q = await dialog.showMessageBox(win, { type: 'question', buttons: ['Allow', 'Don\'t allow'], defaultId: 0, cancelId: 1, title: 'Creative Director', message: `Allow Creative Director to use your ${need.join(' and ')}?`, detail: 'It is only used while you record. Recordings stay on this computer.' });
+      if (q.response) return cb(false); writeSettings({ ...readSettings(), devices: [...new Set([...allowed, ...need])] });
+    }
+    if (process.platform === 'darwin') for (const n of need) if (!(await systemPreferences.askForMediaAccess(n))) return cb(false);
+    cb(true);
+  });
   ensureFolder();
   createWindow();
+  if (readSettings().control) control.start().catch((e) => console.error('AI control:', e.message));
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('will-quit', () => { engine.stop(); engine.cleanTemp(); pad.stop(); });
+
+const { mediaDir } = files.register({ ipcMain, dialog, win: () => win, folder: ensureFolder, readSettings, writeSettings });
+engine.register({ app, ipcMain, mediaDir });
+const control = createControl({ app, page: () => win.webContents, enginePath: engine.enginePath, readSettings, writeSettings });
+const pad = createPad({ onMessage: (m) => send('pad:message', m), onChange: (s) => send('pad:status', s) });
+
+// ---------------------------------------------------------------- drawing pad
+ipcMain.handle('pad:start', () => pad.start());
+ipcMain.handle('pad:stop', () => pad.stop());
+ipcMain.handle('pad:status', () => pad.status());
+ipcMain.on('pad:send', (_e, o) => pad.send(o));
+
+// ---------------------------------------------------------------- control by AI apps
+ipcMain.on('control:tools', (_e, t) => control.setTools(t));
+ipcMain.on('control:reply', (_e, id, r) => control.reply(id, r));
+ipcMain.handle('control:status', () => control.status());
+ipcMain.handle('control:start', () => control.start());
+ipcMain.handle('control:stop', (_e, forget) => control.stop(!!forget));
+/** Saves an export where an AI tool or the user asked, without replacing anything. */
+ipcMain.handle('export:open', (_e, dir, name) => { const d = dir ? path.resolve(String(dir)) : path.join(app.getPath('downloads'), 'Creative Director'); fs.mkdirSync(d, { recursive: true }); const n = safeName(name) || 'export', ext = path.extname(n), b = path.basename(n, ext); if (!files.OPENABLE.test(n) && ext !== '.zip') throw new Error('That type of file can\'t be exported.'); let f = path.join(d, n), i = 1; while (fs.existsSync(f)) f = path.join(d, `${b} (${i++})${ext}`); fs.writeFileSync(f, ''); return f; });
+ipcMain.handle('export:write', (_e, f, buf) => { if (!exporting.has(f) && fs.statSync(f).size) throw new Error('Bad request'); exporting.add(f); fs.appendFileSync(f, Buffer.from(buf)); });
+const exporting = new Set();
+ipcMain.handle('export:show', (_e, f) => shell.showItemInFolder(path.resolve(String(f))));
+
+/** One-click setup for AI apps that are installed here. The page asks before calling this. */
+ipcMain.handle('control:connect', async (_e, id) => {
+  const bin = engine.enginePath(app); if (!bin) throw new Error('The engine is missing from this copy of the app.'); await control.start();
+  if (id === 'claude-desktop') {
+    const f = path.join(app.getPath('appData'), 'Claude', 'claude_desktop_config.json'); if (!fs.existsSync(path.dirname(f))) throw new Error('The Claude desktop app wasn\'t found on this computer.');
+    let j = {}; if (fs.existsSync(f)) { const t = fs.readFileSync(f, 'utf8'); if (t.trim()) j = JSON.parse(t); fs.copyFileSync(f, f + '.backup'); } j.mcpServers = { ...j.mcpServers, 'creative-director': { command: bin, args: ['mcp'] } }; fs.writeFileSync(f, JSON.stringify(j, null, 2)); return 'Added. Quit and reopen the Claude desktop app.';
+  }
+  const q = process.platform === 'win32' ? `"${bin}"` : bin, how = { claude: ['mcp', 'add', '--scope', 'user', 'creative-director', '--', q, 'mcp'], codex: ['mcp', 'add', 'creative-director', '--', q, 'mcp'], gemini: ['mcp', 'add', '--scope', 'user', 'creative-director', q, 'mcp'] }[id]; if (!how) throw new Error('Unknown app');
+  await runCli(CLIS[id].cmd, how, null, 30000); return `Added to ${CLIS[id].label}.`;
+});
+
+// ---------------------------------------------------------------- "Do it for me"
+const keyOf = (p) => { const k = (readSettings().keys || {})[p]; if (!k) return ''; try { return safeStorage.decryptString(Buffer.from(k, 'base64')); } catch { return ''; } };
+let working = null;
+ipcMain.handle('agent:providers', async () => {
+  const out = []; for (const [id, c] of Object.entries(CLIS)) if (await has(c.cmd)) out.push({ id, label: c.label, models: [], kind: 'app' });
+  for (const id of ['ollama', 'lmstudio']) { try { out.push({ id, label: agent.APIS[id].label, models: (await agent.models(id, '')).filter((m) => !/embed/i.test(m)), kind: 'local' }); } catch { /* not running */ } }
+  for (const id of ['anthropic', 'openai', 'gemini']) out.push({ id: id === 'gemini' ? 'gemini-api' : id, label: agent.APIS[id].label, models: agent.APIS[id].models, kind: 'key', hasKey: !!keyOf(id) }); return out;
+});
+ipcMain.handle('agent:key', (_e, p, key) => { p = p.replace('-api', ''); if (!agent.APIS[p] || !agent.APIS[p].key) throw new Error('Unknown service'); const s = readSettings(); s.keys = { ...s.keys }; if (!key) delete s.keys[p]; else { if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer can\'t store the key safely, so it was not saved.'); s.keys[p] = safeStorage.encryptString(String(key).trim()).toString('base64'); } writeSettings(s); return !!key; });
+ipcMain.handle('agent:models', (_e, p) => { p = p.replace('-api', ''); return agent.models(p, keyOf(p)); });
+ipcMain.handle('agent:stop', () => working && working.abort());
+ipcMain.handle('agent:run', async (_e, o) => {
+  if (working) throw new Error('An AI is already working. Stop it first.'); const isApi = o.provider.endsWith('-api') || ['anthropic', 'openai', 'ollama', 'lmstudio'].includes(o.provider), id = o.provider.replace('-api', ''), wasOn = control.status().on; working = new AbortController();
+  const say = (kind, text, data) => send('agent:event', { kind, text: String(text || ''), data });
+  try {
+    if (!isApi) { const bin = engine.enginePath(app); if (!bin) throw new Error('The engine is missing from this copy of the app.'); await control.start(); await agent.run({ provider: id, goal: String(o.goal), engine: bin, temp: engine.TMP, say, signal: working.signal }); }
+    else { const key = keyOf(id); if (agent.APIS[id].key && !key) throw new Error('Add your key for this service first.'); await agent.run({ provider: id, goal: String(o.goal), key, model: String(o.model || ''), tools: control.tools(), call: control.call, say, signal: working.signal, isApi: true }); }
+    return true;
+  } finally { working = null; if (!isApi && !wasOn) await control.stop(); }
+});
 
 // ---------------------------------------------------------------- storage
 ipcMain.handle('fs:info', () => ({ folder: ensureFolder(), isDefault: !readSettings().folder, downloads: path.join(app.getPath('downloads'), 'Creative Director') }));

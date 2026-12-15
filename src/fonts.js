@@ -4,6 +4,7 @@ import { parse, Font, Glyph, Path } from 'opentype.js';
 import { $, $$, toast, dialog, confirmDlg, promptDlg, esc, timeAgo } from './ui.js';
 import { listProjects, saveProject, loadProject, deleteProject, exportFile, pickFile, storageLocation, isNative } from './storage.js';
 import { makeZip, sfntToWoff } from './files.js';
+import { finishFont, autoKern } from './sfnt.js';
 
 export const PRESETS = [
   { id: 'Roboto', label: 'Roboto', kind: 'Sans serif', subsets: ['latin-ext', 'greek', 'math', 'symbols'] },
@@ -37,7 +38,7 @@ const SLIDERS = ['sx', 'sy', 'weight', 'slant', 'bend', 'wave', 'taper', 'track'
 const F = {
   name: 'Untitled font', family: 'My Font', designer: '', license: 'OFL-1.1', source: null,
   asc: 800, desc: -200, capH: 700, xH: 500, spaceAdv: 250,
-  glyphs: {}, extra: [], t: { ...T0 },
+  glyphs: {}, extra: [], kern: {}, t: { ...T0 },
   cur: 'A', tool: 'select', view: { s: 0.4, ox: 0, oy: 0, fitted: false },
   undo: [], redo: [], dirty: false, saved: false, sel: null,
 };
@@ -339,7 +340,27 @@ export function initFonts() {
   setInterval(() => { if (F.dirty && F.saved) save(true); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.hidden && F.dirty && F.saved) save(true); });
 
+  $('#f-kpair').addEventListener('input', syncKern);
+  const setK = (v) => { const p = kernPair(); if (!p) return; v = Math.max(-300, Math.min(300, Math.round(+v || 0))); if (v) F.kern[p] = v; else delete F.kern[p]; markDirty(); syncKern(); schedulePreview(); };
+  $('#f-kval').addEventListener('input', (e) => setK(e.target.value)); $('#f-knum').addEventListener('change', (e) => setK(e.target.value));
+  $('#f-klist').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { $('#f-kpair').value = b.dataset.k; syncKern(); } });
   loadPreset('Roboto', true);
+}
+// ---------------------------------------------------------------- kerning
+const kernPair = () => { const p = [...$('#f-kpair').value]; return p.length === 2 ? p.join('') : ''; };
+function syncKern() {
+  const p = kernPair(), v = (p && F.kern[p]) || 0; $('#f-kval').value = v; $('#f-knum').value = v; $('#f-kval').disabled = $('#f-knum').disabled = !p; const all = Object.entries(F.kern).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  $('#f-klist').innerHTML = all.slice(0, 60).map(([k, n]) => `<button class="btn sm" data-k="${esc(k)}" aria-pressed="${k === p}">${esc(k)} <small>${n}</small></button>`).join('') + (all.length > 60 ? `<span class="hint">and ${all.length - 60} more</span>` : ''); drawKern();
+}
+/** The chosen pair, large, with its spacing. */
+function drawKern() {
+  const c = $('#f-kcv'), x = c.getContext('2d'), p = [...$('#f-kpair').value].slice(0, 2); x.clearRect(0, 0, c.width, c.height); if (p.length < 2) return; const a = styled(F.glyphs[p[0]], F.t, p[0]), b = styled(F.glyphs[p[1]], F.t, p[1]); if (!a || !b) return;
+  const k = (F.kern[p.join('')] || 0) * F.t.sx, w = a.adv + b.adv + k, s = Math.min((c.width * 0.86) / Math.max(1, w), c.height / ((F.asc - F.desc) * F.t.sy * 1.05)), ox = (c.width - w * s) / 2, oy = c.height * 0.5 + ((F.asc + F.desc) * F.t.sy * s) / 2; x.fillStyle = '#f1eef8';
+  [[a, 0], [b, a.adv + k]].forEach(([g, dx]) => { x.beginPath(); tracePath(x, g.contours, (px, py) => [ox + (px + dx) * s, oy - py * s]); x.fill('nonzero'); }); x.strokeStyle = '#ff7a5999'; x.beginPath(); x.moveTo(ox + a.adv * s, 4); x.lineTo(ox + a.adv * s, c.height - 4); x.stroke();
+}
+function runAutoKern() {
+  const shapes = {}; for (const ch of Object.keys(F.glyphs)) { const g = F.glyphs[ch]; if (g?.contours.length) { const q = styled(g, F.t, ch); shapes[ch] = { adv: q.adv, polys: q.contours.map((c) => flatten(c).map((n) => (Array.isArray(n) ? n : [n.x, n.y]))) }; } }
+  const k = autoKern(shapes, { capH: F.capH * F.t.sy }); for (const p in k) k[p] = Math.round(k[p] / F.t.sx); F.kern = k; markDirty(); syncKern(); schedulePreview(); return Object.keys(k).length;
 }
 
 function setTool(t) {
@@ -391,7 +412,7 @@ async function choosePreset(id) {
 function fromOpentype(fonts, source) {
   const font = fonts[0];
   const s = 1000 / font.unitsPerEm;
-  F.glyphs = {}; F.extra = []; CHARSET = [...BASE_CHARS];
+  F.glyphs = {}; F.extra = []; F.kern = {}; CHARSET = [...BASE_CHARS];
   for (const ch of CHARSET) { const g = glyphFromAny(fonts, ch); if (g) F.glyphs[ch] = g; }
   const sp = font.charToGlyph(' ');
   F.spaceAdv = Math.round((sp && sp.index ? sp.advanceWidth : font.unitsPerEm / 4) * s);
@@ -419,7 +440,7 @@ async function loadPreset(id, initial = false) {
 }
 
 function newBlank() {
-  F.glyphs = {}; F.extra = []; CHARSET = [...BASE_CHARS];
+  F.glyphs = {}; F.extra = []; F.kern = {}; CHARSET = [...BASE_CHARS];
   for (const ch of CHARSET) F.glyphs[ch] = { adv: 600, contours: [] };
   Object.assign(F, { asc: 800, desc: -200, capH: 700, xH: 500, spaceAdv: 250, source: null, license: 'OFL-1.1', t: { ...T0 },
     undo: [], redo: [], sel: null, cur: 'A', family: 'My Hand Font', name: 'Untitled font', saved: false, dirty: false });
@@ -429,7 +450,7 @@ function newBlank() {
 }
 
 function afterLoad() {
-  syncLabels(); buildGrid(); F.view.fitted = false; sizeCanvas(); fitView(); selectGlyph(F.cur); schedulePreview();
+  syncLabels(); syncKern(); buildGrid(); F.view.fitted = false; sizeCanvas(); fitView(); selectGlyph(F.cur); schedulePreview();
 }
 
 // ---------------------------------------------------------------- grid
@@ -706,33 +727,38 @@ function licenseStrings() {
   return { copyright: `Copyright ${year} ${who}. All rights reserved.`, license: `Copyright ${year} ${who}. All rights reserved. Contact the designer for permission to use this font.`, licenseURL: '' };
 }
 
-function buildFont() {
+/** The four files of a font family. Bold and italic are drawn from the regular letters. */
+const STYLES = { Regular: {}, Bold: { bold: true }, Italic: { italic: true }, 'Bold Italic': { bold: true, italic: true } };
+const styleFile = (n) => n.replace(' ', '');
+function buildFont(styleName = 'Regular') {
+  const S = STYLES[styleName], t = { ...F.t, weight: F.t.weight + (S.bold ? 26 : 0), slant: F.t.slant + (S.italic ? 11 : 0) }, gid = { ' ': 1 };
   const family = sanitizeFamily(F.family);
   const L = licenseStrings();
   const nd = new Path(); nd.moveTo(50, 0); nd.lineTo(450, 0); nd.lineTo(450, 700); nd.lineTo(50, 700); nd.close();
   nd.moveTo(100, 50); nd.lineTo(100, 650); nd.lineTo(400, 650); nd.lineTo(400, 50); nd.close();
   const glyphs = [new Glyph({ name: '.notdef', advanceWidth: 500, path: nd }),
-    new Glyph({ name: 'space', unicode: 32, advanceWidth: Math.max(0, Math.round(F.spaceAdv * F.t.sx + F.t.track)), path: new Path() })];
+    new Glyph({ name: 'space', unicode: 32, advanceWidth: Math.max(0, Math.round(F.spaceAdv * t.sx + t.track)), path: new Path() })];
   let maxY = F.asc, minY = F.desc;
   for (const ch of CHARSET) {
     const g = F.glyphs[ch];
     if (!g || !g.contours.length) continue;
-    const sg = styled(g, F.t, ch);
+    const sg = styled(g, t, ch); gid[ch] = glyphs.length;
     sg.contours.forEach((c) => c.forEach((n) => { maxY = Math.max(maxY, n.y); minY = Math.min(minY, n.y); }));
     glyphs.push(new Glyph({ name: glyphName(ch), unicode: ch.codePointAt(0), advanceWidth: Math.round(sg.adv), path: otPath(sg.contours) }));
   }
   if (glyphs.length <= 2) throw new Error('Your font has no drawn characters yet.');
   const asc = Math.round(Math.max(F.asc * F.t.sy, maxY)), desc = Math.round(Math.min(F.desc * F.t.sy, minY));
   const font = new Font({
-    familyName: family, styleName: 'Regular', unitsPerEm: 1000, ascender: asc, descender: desc,
+    familyName: family, styleName, unitsPerEm: 1000, ascender: asc, descender: desc,
     designer: F.designer.trim() || undefined, manufacturer: F.designer.trim() || undefined,
     copyright: L.copyright, license: L.license, licenseURL: L.licenseURL || undefined,
     version: 'Version 1.000', description: 'Made with Creative Director', glyphs,
   });
-  return { font, family, buffer: font.toArrayBuffer() };
+  const pairs = Object.entries(F.kern).map(([p, v]) => { const [a, b] = [...p]; return [gid[a], gid[b], v * t.sx]; }).filter(([a, b, v]) => a && b && Math.round(v));
+  return { font, family, buffer: finishFont(font.toArrayBuffer(), pairs, { ...S, angle: t.slant }) };
 }
 
-let previewFace = null, designedFace = null, previewTimer = 0, previewN = 0;
+let previewFace = null, designedFace = null, designedBuffer = null, previewTimer = 0, previewN = 0;
 function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(updatePreview, 350); }
 async function updatePreview() {
   try {
@@ -744,7 +770,7 @@ async function updatePreview() {
     // a stable name for other tools (video titles, animation text)
     const stable = new FontFace('CD-MyFont', buffer); await stable.load(); document.fonts.add(stable);
     if (designedFace) document.fonts.delete(designedFace);
-    designedFace = stable;
+    designedFace = stable; designedBuffer = buffer;
   } catch (e) {
     $('#f-preview').textContent = e.message; $('#f-preview').style.fontFamily = 'system-ui';
   }
@@ -775,9 +801,10 @@ async function exportPackage() {
       <option value="zip">Font package (.zip): OTF + WOFF + CSS + guide + license</option>
       <option value="otf">Desktop font only (.otf)</option>
       <option value="woff">Web font only (.woff)</option></select></label>
+    <div id="e-styles"><strong>Styles in the package</strong>${Object.keys(STYLES).map((n) => `<label class="row"><input type="checkbox" data-style="${n}" checked ${n === 'Regular' ? 'disabled' : ''}> ${n}</label>`).join('')}<p class="hint">Bold and italic are made from your letters, so apps show real bold and italic styles instead of faking them.</p></div>
     <p class="hint">The package works in video editors (Premiere Pro, DaVinci Resolve, Final Cut Pro, CapCut, After Effects), design tools (Canva, Figma), websites, and AI coding tools. A README explains how.</p>
     <p class="hint">By exporting, you confirm you have the right to use the starting font and that you'll follow its license and the <strong>Terms</strong>.</p>`,
-    [{ label: 'Cancel', value: false }, { label: 'Export', value: true, primary: true }]);
+    [{ label: 'Cancel', value: false }, { label: 'Export', value: true, primary: true }], { onOpen: (b) => b.querySelector('#e-what').addEventListener('change', (e) => (b.querySelector('#e-styles').hidden = e.target.value !== 'zip')) });
   if (r.value !== true) return;
   const what = r.el.querySelector('#e-what').value;
   const file = family.replace(/ /g, '');
@@ -785,30 +812,28 @@ async function exportPackage() {
     if (what === 'otf') return toast(await exportFile(`${file}-Regular.otf`, new Blob([buffer], { type: 'font/otf' }), 'font/otf'));
     const woff = await sfntToWoff(buffer);
     if (what === 'woff') return toast(await exportFile(`${file}-Regular.woff`, new Blob([woff], { type: 'font/woff' }), 'font/woff'));
-    const files = [
-      { name: `${file}/${file}-Regular.otf`, data: new Uint8Array(buffer) },
-      { name: `${file}/${file}-Regular.woff`, data: woff },
-      { name: `${file}/${file}.css`, data: cssFor(family, file) },
-      { name: `${file}/specimen.html`, data: specimenFor(family, file) },
-      { name: `${file}/README.md`, data: readmeFor(family, file) },
-      { name: `${file}/LICENSE.txt`, data: await licenseFileText() },
-    ];
+    const files = await packageFiles([...r.el.querySelectorAll('[data-style]:checked')].map((i) => i.dataset.style));
     toast(await exportFile(`${file}-font-package.zip`, makeZip(files), 'application/zip'));
   } catch (e) { toast('Export failed: ' + (e.message || e), 6000); }
 }
 
-const cssFor = (family, file) => `/* ${family}: drop this folder into your website and link this file. */
-@font-face {
-  font-family: "${family}";
-  src: url("./${file}-Regular.woff") format("woff"),
-       url("./${file}-Regular.otf") format("opentype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
+async function packageFiles(styles) {
+  const family = sanitizeFamily(F.family), file = family.replace(/ /g, ''), files = [];
+  for (const n of styles) { const b = buildFont(n).buffer; files.push({ name: `${file}/${file}-${styleFile(n)}.otf`, data: new Uint8Array(b) }, { name: `${file}/${file}-${styleFile(n)}.woff`, data: await sfntToWoff(b) }); await new Promise((ok) => setTimeout(ok)); }
+  return [...files, { name: `${file}/${file}.css`, data: cssFor(family, file, styles) }, { name: `${file}/specimen.html`, data: specimenFor(family, file) }, { name: `${file}/README.md`, data: readmeFor(family, file, styles) }, { name: `${file}/LICENSE.txt`, data: await licenseFileText() }];
 }
+const cssFor = (family, file, styles) => `/* ${family}: drop this folder into your website and link this file. */
+${styles.map((n) => `@font-face {
+  font-family: "${family}";
+  src: url("./${file}-${styleFile(n)}.woff") format("woff"),
+       url("./${file}-${styleFile(n)}.otf") format("opentype");
+  font-weight: ${STYLES[n].bold ? 700 : 400};
+  font-style: ${STYLES[n].italic ? 'italic' : 'normal'};
+  font-display: swap;
+}`).join('\n')}
 
 /* Example: use it for headings */
-.${file.toLowerCase()} { font-family: "${family}", system-ui, sans-serif; }
+.${file.toLowerCase()} { font-family: "${family}", system-ui, sans-serif; font-kerning: normal; }
 `;
 const specimenFor = (family, file) => `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -818,9 +843,10 @@ const specimenFor = (family, file) => `<!DOCTYPE html>
 <h1 class="f">${esc(family)}</h1>
 <p class="f">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789 .,:;!?&amp;@#$%</p>
 <p class="f" style="font-size:48px">The quick brown fox jumps over the lazy dog.</p>
+<p class="f"><b>Bold</b> · <i>Italic</i> · <b><i>Bold italic</i></b></p>
 </body></html>
 `;
-function readmeFor(family, file) {
+function readmeFor(family, file, styles) {
   const ofl = F.license === 'OFL-1.1';
   return `# ${family}
 
@@ -830,8 +856,7 @@ A font made with Creative Director${F.designer.trim() ? ' by ' + F.designer.trim
 
 | File | Use it for |
 |---|---|
-| \`${file}-Regular.otf\` | Installing on a computer, video editors, design apps |
-| \`${file}-Regular.woff\` | Websites |
+${styles.map((n) => `| \`${file}-${styleFile(n)}.otf\` | ${n}: installing on a computer, video editors, design apps |\n| \`${file}-${styleFile(n)}.woff\` | ${n}: websites |`).join('\n')}
 | \`${file}.css\` | Ready-made CSS that loads the font on a website |
 | \`specimen.html\` | Open in a browser to preview the font |
 | \`LICENSE.txt\` | The font's license. Keep it with the font when you share it |
@@ -840,6 +865,7 @@ A font made with Creative Director${F.designer.trim() ? ' by ' + F.designer.trim
 
 - **Windows:** right-click \`${file}-Regular.otf\` and choose **Install** (or **Install for all users**). Restart your editor.
 - **Mac:** double-click \`${file}-Regular.otf\`, then click **Install Font** in Font Book. Restart your editor.
+- Install every \`.otf\` file in the folder to get all the styles.
 - After installing, pick **${family}** in the font menu of Premiere Pro, After Effects, DaVinci Resolve, Final Cut Pro, CapCut (desktop), Photoshop, Illustrator, Word, and similar apps.
 - **Canva / Figma / other web tools:** upload \`${file}-Regular.otf\` through their "upload font" option (Canva needs a plan that supports uploaded fonts).
 - **Phones and tablets:** many editing apps have an "import font" option; choose the \`.otf\` file.
@@ -912,7 +938,7 @@ function buildAccents(overwrite) {
 // ---------------------------------------------------------------- project files
 function serialize() {
   return { app: 'creative-director', kind: 'font', version: 1, name: F.name, family: F.family, designer: F.designer, license: F.license,
-    source: F.source, extra: F.extra, asc: F.asc, desc: F.desc, capH: F.capH, xH: F.xH, spaceAdv: F.spaceAdv, t: F.t, glyphs: F.glyphs };
+    source: F.source, extra: F.extra, asc: F.asc, desc: F.desc, capH: F.capH, xH: F.xH, spaceAdv: F.spaceAdv, t: F.t, kern: F.kern, glyphs: F.glyphs };
 }
 function deserialize(p) {
   if (!p || p.kind !== 'font' || typeof p.glyphs !== 'object') throw new Error('This is not a Creative Director font file.');
@@ -929,7 +955,8 @@ function deserialize(p) {
   const t = { ...T0 }; for (const k of Object.keys(T0)) t[k] = num(p.t?.[k], T0[k]);
   const src = p.source && typeof p.source === 'object' ? { id: PRESETS.some((x) => x.id === p.source.id) ? p.source.id : null, name: String(p.source.name || '').slice(0, 80),
     license: p.source.license === 'OFL-1.1' ? 'OFL-1.1' : 'unknown', copyright: String(p.source.copyright || '').slice(0, 500) } : null;
-  Object.assign(F, { name: String(p.name || 'Font').slice(0, 80), family: String(p.family || 'My Font').slice(0, 40), designer: String(p.designer || '').slice(0, 80),
+  const kern = {}; for (const [k, v] of Object.entries(p.kern && typeof p.kern === 'object' ? p.kern : {}).slice(0, 12000)) if ([...k].length === 2 && Number.isFinite(+v)) kern[k] = Math.max(-500, Math.min(500, Math.round(+v)));
+  Object.assign(F, { kern, name: String(p.name || 'Font').slice(0, 80), family: String(p.family || 'My Font').slice(0, 40), designer: String(p.designer || '').slice(0, 80),
     license: p.license === 'ARR' ? 'ARR' : 'OFL-1.1', source: src, asc: num(p.asc, 800), desc: num(p.desc, -200), capH: num(p.capH, 700), xH: num(p.xH, 500),
     spaceAdv: num(p.spaceAdv, 250), t, glyphs, extra, undo: [], redo: [], sel: null, cur: 'A' });
   afterLoad();
@@ -1005,6 +1032,8 @@ async function action(a) {
       return;
     }
     case 'export': return exportPackage();
+    case 'autokern': { if (Object.keys(F.kern).length && !(await confirmDlg('Replace your kerning?', 'Automatic kerning replaces the spacing you have set for pairs.', 'Replace'))) return; const n = runAutoKern(); return toast(n ? `Adjusted ${n} pairs. Check them in the preview.` : 'The letters are already evenly spaced.'); }
+    case 'clearkern': F.kern = {}; markDirty(); syncKern(); return schedulePreview();
     case 'undo': return undo();
     case 'redo': return redo();
     case 'props': return $('#font-props').classList.toggle('open');
@@ -1084,4 +1113,7 @@ export function onFontShown() { requestAnimationFrame(() => { sizeCanvas(); fitV
 export function fontHasUnsaved() { return F.dirty; }
 
 /** The font being designed, as a loaded CSS font family (for the video editor and animation text). */
-export function getDesignedFont() { return designedFace ? { css: 'CD-MyFont', label: sanitizeFamily(F.family) } : null; }
+export function getDesignedFont() { return designedFace ? { css: 'CD-MyFont', label: sanitizeFamily(F.family), buffer: designedBuffer } : null; }
+
+/** For AI control: make a font from a preset and style settings. */
+export const FONT = { F, loadPreset, newBlank, deserialize, serialize, buildFont, packageFiles, runAutoKern, updatePreview, syncLabels, onStyleChanged, save, checkName, afterLoad, englishName };

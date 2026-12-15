@@ -1,5 +1,6 @@
 // Audio engine: decoding, loudness envelopes (waveforms, silence detection, ducking), time-stretching that keeps
 // the voice pitch, and an offline mixer used by the fast exporter. Everything runs on this device.
+import { desktop, pathOf, openPaths } from './storage.js';
 export const SR = 48000;
 const ENV_RATE = 100; // loudness values per second
 
@@ -29,8 +30,19 @@ const envs = new WeakMap();
 /** Loudness over time: {rate, rms, peak, dur}, or null when the file has no sound. Cached per file. */
 export function envelopeOf(blob) {
   if (!blob) return Promise.resolve(null);
-  if (!envs.has(blob)) envs.set(blob, decodeBlob(blob).then((b) => (b ? envelope(b) : null)).catch(() => null));
+  if (!envs.has(blob)) envs.set(blob, native(blob).then(async (e) => (e !== undefined ? e : ((b) => (b ? envelope(b) : null))(await decodeBlob(blob)))).catch(() => null));
   return envs.get(blob);
+}
+/** Desktop: the native engine reads the file directly, however long it is. Undefined when it can't, so the code below takes over. */
+let jobs = 0;
+async function native(blob) { const p = pathOf(blob); if (!p || !(await desktop.engine.info())) return undefined; try { return await desktop.engine.envelope(++jobs, p); } catch (e) { console.warn('Engine:', e.message); return undefined; } }
+async function nativeMix(parts, music, duration, onProgress) {
+  const all = [...parts.map((p) => p.blob), ...(music?.blob ? [music.blob] : [])]; if (!all.length) return null; if (!desktop || !all.every(pathOf) || !(await desktop.engine.info())) return undefined;
+  const R = 50, line = (len, f) => { const n = Math.max(1, Math.ceil(len * R)); return Array.from({ length: n + 1 }, (_, i) => +f((i / n) * len).toFixed(5)); }, key = 'mix' + ++jobs, off = desktop.engine.onProgress((k, v) => k === key && onProgress(v));
+  try {
+    const f = await desktop.engine.mix(key, { duration, parts: parts.map((p) => ({ path: pathOf(p.blob), start: p.start, len: p.len, map: line(p.len, p.map), keepPitch: !!p.keepPitch, gain: line(p.len, p.gain) })), music: music?.blob ? { path: pathOf(music.blob), gain: line(duration, music.gain) } : null }); if (!f) return null;
+    const file = (await openPaths([f]))[0], n = file.size / 8, out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: SR }); for (let c = 0; c < 2; c++) for (let p = 0; p < n; p += 4e6) out.copyToChannel(new Float32Array(await file.slice((c * n + p) * 4, (c * n + Math.min(n, p + 4e6)) * 4).arrayBuffer()), c, p); return out;
+  } catch (e) { console.warn('Engine:', e.message); return undefined; } finally { off(); }
 }
 export function envelope(buf) {
   const hop = Math.round(buf.sampleRate / ENV_RATE), n = Math.max(1, Math.floor(buf.length / hop)), rms = new Float32Array(n), peak = new Float32Array(n);
@@ -121,6 +133,7 @@ export const curveAt = (c, t) => (c ? c.data[Math.min(c.data.length - 1, Math.ma
  * Returns an AudioBuffer, or null when there is no sound at all.
  */
 export async function mixdown(parts, music, duration, onProgress = () => {}) {
+  const fast = await nativeMix(parts, music, duration, onProgress); if (fast !== undefined) return fast;
   const N = Math.ceil(duration * SR), mix = [new Float32Array(N), new Float32Array(N)]; let any = false, done = 0;
   let lastBlob = null, lastBuf = null; // pieces cut from one file come in a row, so it is decoded once
   for (const p of parts) {

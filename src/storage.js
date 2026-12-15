@@ -253,14 +253,33 @@ export function pickFiles(accept) {
 }
 
 // ---------------------------------------------------------------- media library (video projects and brand kits)
-// Clips, pictures, sound and drawings used by video projects are copied into this app's own storage on the device,
-// so a project reopens even if the original file moved. Unused copies are removed by cleanMedia().
+// Desktop app: media is used from where it already is, on any drive. Recordings and pasted pictures become files beside your videos.
+// Website with a chosen folder: a copy goes into that folder (Videos/Media), so the folder can live on an external drive.
+// Otherwise: a copy is kept in this app's own storage on the device. Unused copies are removed by cleanMedia().
+let inputs = 0;
+/** Desktop: real files on disk as File objects, read in place. */
+export async function openPaths(paths) {
+  const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.hidden = true; i.id = 'cd-in-' + ++inputs; document.body.appendChild(i);
+  try { await desktop.files.grant(i.id, paths); const f = [...i.files]; if (f.length !== paths.length) throw new Error('Some files could not be opened.'); return f; } finally { i.remove(); }
+}
+export const pathOf = (f) => (desktop && f instanceof File ? desktop.files.pathOf(f) : '');
+/** Desktop: write a blob to disk in pieces and return its path. */
+export async function writeToDisk(blob, name) { const id = await desktop.files.begin(name), N = 8e6; for (let p = 0; p < blob.size; p += N) await desktop.files.write(id, await blob.slice(p, p + N).arrayBuffer()); return desktop.files.end(id); }
+const EXTS = { 'video/webm': 'webm', 'video/mp4': 'mp4', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'image/png': 'png', 'image/jpeg': 'jpg', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'application/json': 'json' };
+const fileName = (blob, name) => { const n = safe(name || 'media'); return /\.\w{2,5}$/.test(n) ? n : `${n}.${EXTS[(blob.type || '').split(';')[0]] || 'bin'}`; };
 export async function putMedia(blob, name = '') {
+  if (desktop) return 'path:' + (pathOf(blob) || (await writeToDisk(blob, fileName(blob, name))));
   const id = crypto.randomUUID();
+  if (storageMode() === 'web-folder') { try { const d = await (await webSub('video')).getDirectoryHandle('Media', { create: true }), n = `${id.slice(0, 8)} ${fileName(blob, name)}`, w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(blob); await w.close(); return 'dir:' + n; } catch (e) { console.warn('Folder media:', e); } }
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   await idb('media', 'readwrite', (s) => s.put({ blob, name, at: Date.now() }, id)); return id;
 }
-export async function getMedia(id) { if (!id) return null; const r = await idb('media', 'readonly', (s) => s.get(id)).catch(() => null); return r && r.blob ? (r.blob instanceof File ? r.blob : new File([r.blob], r.name || 'media', { type: r.blob.type })) : null; }
+export async function getMedia(id) {
+  if (!id) return null;
+  if (id.startsWith('path:')) { if (!desktop) return null; try { return (await openPaths([id.slice(5)]))[0]; } catch { return null; } }
+  if (id.startsWith('dir:')) { try { return await (await (await (await webSub('video', false)).getDirectoryHandle('Media')).getFileHandle(id.slice(4))).getFile(); } catch { return null; } }
+  const r = await idb('media', 'readonly', (s) => s.get(id)).catch(() => null); return r && r.blob ? (r.blob instanceof File ? r.blob : new File([r.blob], r.name || 'media', { type: r.blob.type })) : null;
+}
 export const putDraft = (key, data) => idb('media', 'readwrite', (s) => s.put({ draft: data, at: Date.now() }, 'draft:' + key));
 export const getDraft = (key) => idb('media', 'readonly', (s) => s.get('draft:' + key)).catch(() => null);
 export const clearDraft = (key) => idb('media', 'readwrite', (s) => s.delete('draft:' + key)).catch(() => {});

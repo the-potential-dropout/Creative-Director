@@ -1,0 +1,18 @@
+[package]
+name = "cd-engine"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Native engine for Creative Director by The Potential Dropout"
+license-file = "../LICENSE"
+
+[dependencies]
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.5", features = ["aac", "alac", "isomp4", "mp3"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

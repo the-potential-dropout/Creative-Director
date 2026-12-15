@@ -278,3 +278,5 @@ firstRun().then(async () => {
   if (await folderNeedsPermission()) toast('Tap Storage, then Reconnect folder, to keep saving into your Creative Director folder.', 8000);
   offerRecovery().catch((e) => console.warn(e));
 });
+// Development builds only: the automatic tests use the same module copies as the page.
+if (import.meta.env.DEV) window.__cd = { font: await import('./fonts.js'), anim: await import('./animator.js'), video: await import('./videoeditor.js'), video2: await import('./video2.js'), encode: await import('./encode.js'), storage: await import('./storage.js'), importer: await import('./importer.js'), audio: await import('./audio.js'), viewer: await import('./viewer3d.js'), math: await import('./mathscript.js') };

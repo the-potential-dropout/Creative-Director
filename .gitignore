@@ -20,3 +20,5 @@ public/cad/occt-import-js.*
 public/cad/license.*
 public/cad/draco/
 public/mathjax/
+engine/target/
+engine/bin/

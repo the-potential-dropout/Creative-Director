@@ -3,7 +3,7 @@
 //   1. the device's own decoders (repacks MKV, MOV, TS and others)   2. ffmpeg installed on this computer (desktop app)
 //   3. an optional converter add-on (ffmpeg.wasm), downloaded once and only if needed.
 import { toast, dialog, esc } from './ui.js';
-import { desktop } from './storage.js';
+import { desktop, pathOf, writeToDisk, openPaths } from './storage.js';
 import { media, progressBox } from './encode.js';
 
 const VIDEO = /\.(mp4|m4v|mov|qt|webm|mkv|avi|wmv|asf|flv|f4v|mpe?g|mpe|m2v|ts|mts|m2ts|vob|ogv|ogm|3gpp?|3g2|mxf|divx|xvid|rm|rmvb|dv|y4m|hevc|h26[45]|av1|ivf|nut|amv|gifv)$/i;
@@ -71,7 +71,14 @@ export async function openMedia(file, kind = 'video') {
   const pb = progressBox(`Converting ${file.name}`); pb.label('This device can\'t play this file as it is, so it\'s being converted…');
   try {
     out = await viaDecoders(file, kind, pb); let ok = out && (await tryPlay(out, kind)); if (ok) return ok; if (pb.cancelled) throw new Error('cancelled');
-    if (desktop?.media && (await desktop.media.hasFfmpeg())) { pb.label('Converting with FFmpeg on this computer…'); const bytes = await desktop.media.convert(file, kind).catch((e) => { console.warn(e); return null; }); if (bytes) { out = new File([bytes], file.name.replace(/\.\w+$/, '') + (kind === 'audio' ? '.m4a' : '.mp4'), { type: kind === 'audio' ? 'audio/mp4' : 'video/mp4' }); ok = await tryPlay(out, kind); if (ok) return ok; } }
+    if (desktop && (await desktop.engine.info())?.ffmpeg) { pb.label('Converting with FFmpeg on this computer…'); try { out = await nativeConvert(file, { audio: kind === 'audio' }, (p) => pb.update(p)); } catch (e) { if (pb.cancelled) throw new Error('cancelled'); console.warn(e); out = null; } ok = out && (await tryPlay(out, kind)); if (ok) return ok; }
   } finally { pb.close(); }
   out = await viaAddon(file, kind); const ok = await tryPlay(out, kind); if (!ok) throw new Error('It was converted, but still could not be played.'); toast(`${file.name} was converted so it can be edited.`); return ok;
+}
+
+let jobs = 0;
+/** Desktop: convert with the FFmpeg installed on this computer. onP may return false to cancel. Returns a File. */
+export async function nativeConvert(file, o, onP) {
+  const key = 'conv' + ++jobs, src = pathOf(file) || (await writeToDisk(file, file.name)), off = desktop.engine.onProgress((k, v) => k === key && onP(v) === false && desktop.engine.cancel(key));
+  try { return (await openPaths([await desktop.engine.convert(key, src, o)]))[0]; } finally { off(); }
 }
